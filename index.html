@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Binance Futures Terminal</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="banner" class="banner hidden"></div>
+
+  <header class="topbar">
+    <div class="brand">FUTURES<span>TERMINAL</span></div>
+    <div class="sym-box">
+      <select id="symbolSelect" title="Pilih pair"></select>
+      <span class="tag">PERP</span>
+    </div>
+    <div class="stat big"><label>Harga</label><b id="hPrice">-</b></div>
+    <div class="stat"><label>24j %</label><b id="hChange">-</b></div>
+    <div class="stat"><label>Mark</label><b id="hMark">-</b></div>
+    <div class="stat"><label>Index</label><b id="hIndex">-</b></div>
+    <div class="stat"><label>Funding / Hitung mundur</label><b id="hFunding">-</b></div>
+    <div class="stat"><label>Open Interest</label><b id="hOI">-</b></div>
+    <div class="stat"><label>High 24j</label><b id="hHigh">-</b></div>
+    <div class="stat"><label>Low 24j</label><b id="hLow">-</b></div>
+    <div class="stat"><label>Vol 24j (USDT)</label><b id="hVol">-</b></div>
+    <div class="conn"><span id="connDot" class="dot"></span><span id="connText">Menghubungkan…</span></div>
+    <button id="whaleBtn" class="btn" title="Tampilkan / sembunyikan panel Whale">🐳 Whale</button>
+    <button id="alertBtn" class="btn bell-btn" title="Alert &amp; riwayat">🔔<span id="alertCount" class="cnt hidden">0</span></button>
+  </header>
+  <div id="alertPop" class="set-pop alert-pop hidden"></div>
+
+  <main class="grid">
+    <section class="panel pairs">
+      <div class="tabs">
+        <button data-tab="pairs" class="on">Pair</button>
+        <button data-tab="screener">Screener Bias</button>
+      </div>
+
+      <div id="tabPairs" class="tab-body">
+        <div class="panel-head">
+          <input id="pairSearch" type="search" placeholder="Cari pair…" autocomplete="off" />
+        </div>
+        <div class="table-head pair-row">
+          <span data-sort="symbol">Pair</span>
+          <span data-sort="price" class="r">Harga</span>
+          <span data-sort="change" class="r">24j %</span>
+          <span data-sort="funding" class="r">Funding</span>
+        </div>
+        <div id="pairList" class="scroll"></div>
+      </div>
+
+      <div id="tabScreener" class="tab-body hidden">
+        <div class="panel-head scr-head">
+          <select id="scrTop" class="sm" title="Jumlah pair (volume 24 jam terbesar)">
+            <option value="30">Top 30</option><option value="40">Top 40</option><option value="50">Top 50</option>
+          </select>
+          <button id="scrRun" class="btn">Pindai</button>
+          <label class="chk" title="Pindai ulang otomatis tiap 1 menit (hanya pair yang cache-nya kedaluwarsa)"><input type="checkbox" id="scrAuto" /> auto</label>
+        </div>
+        <div id="scrFilter" class="scr-filter">
+          <button data-f="all" class="on" title="Semua pair">Semua</button>
+          <button data-f="bull" class="up" title="Minimal 3 TF lebih Bullish daripada Bearish">▲ Bullish</button>
+          <button data-f="bear" class="down" title="Minimal 3 TF lebih Bearish daripada Bullish">▼ Bearish</button>
+          <button data-f="full" title="Keempat TF searah (semua Bullish atau semua Bearish)">4/4 ★</button>
+          <span id="scrCount" class="muted"></span>
+        </div>
+        <div class="table-head scr-row">
+          <span data-ssort="symbol">Pair</span>
+          <span data-ssort="15m" class="c">15m</span>
+          <span data-ssort="1h" class="c">1h</span>
+          <span data-ssort="4h" class="c">4h</span>
+          <span data-ssort="1d" class="c">1d</span>
+          <span data-ssort="align" class="r" title="Jumlah TF Bullish − jumlah TF Bearish">Searah</span>
+        </div>
+        <div id="scrList" class="scroll"><div class="empty">Klik <b>Pindai</b> untuk memulai.</div></div>
+        <div class="scr-foot">
+          <div id="scrStatus" class="muted">Belum dipindai.</div>
+          <div class="warn-note">Skor tiap TF −8..+8 (struktur, EMA 50/200, order block, quasimodo). Searah ▲4/▼4 ★ = keempat TF sama. Klik angka untuk membuka TF itu; arahkan kursor untuk rinciannya. Alat bantu analisis, bukan saran finansial.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel chart">
+      <div class="panel-head">
+        <h2 id="chartTitle">Chart</h2>
+        <div id="intervals" class="intervals"></div>
+        <div id="tzBtn" class="intervals tz-sw"></div>
+        <span id="biasBadge" class="bias-badge hidden"></span>
+        <div id="ohlc" class="ohlc"></div>
+        <div id="fsPair" class="fs-pair hidden">
+          <button id="fsPairBtn" class="btn" title="Pindah pair (P)"></button>
+          <div id="fsPairPop" class="fs-pair-pop hidden">
+            <input id="fsPairSearch" type="search" placeholder="Cari pair… (Enter = pilih teratas)" autocomplete="off" />
+            <div id="fsPairList" class="scroll"></div>
+          </div>
+        </div>
+        <button id="setBtn" class="btn" title="Pengaturan indikator">⚙ Indikator</button>
+        <button id="fsBtn" class="btn fs-btn" title="Layar penuh (F)">⛶</button>
+      </div>
+      <div id="setPop" class="set-pop hidden"></div>
+      <div class="chart-body">
+        <div id="drawBar" class="draw-bar"></div>
+        <div class="chart-col">
+          <div id="chartWrap" class="chart-wrap"></div>
+          <div id="whaleCvd" class="sub-pane hidden"><div id="whaleCvdLabel" class="sub-label"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel liq">
+      <div class="panel-head bottom-head">
+        <div class="btabs">
+          <button data-btab="alerts" class="on">Riwayat Alert <span id="histCount" class="muted"></span></button>
+          <button data-btab="whale">🐳 Whale <span id="wLogCount" class="tab-cnt hidden">0</span></button>
+          <button data-btab="liq">Likuidasi</button>
+        </div>
+        <div class="btab-tools" data-for="alerts">
+          <span class="muted small-note">Klik baris untuk membuka pair</span>
+          <button id="histClear" class="btn">Bersihkan</button>
+        </div>
+        <div class="btab-tools hidden" data-for="whale">
+          <span id="wlInfo" class="muted small-note"></span>
+          <input id="wlInput" class="wl-input" type="text" autocomplete="off" spellcheck="false"
+            placeholder="Watchlist manual / override: SOL, PEPE:50k, BTC:2m"
+            title="Pisahkan dengan koma. PAIR saja = masuk watchlist (mode manual / Top N + manual). PAIR:nilai = threshold alert khusus pair itu (k = ribu, m = juta), berlaku juga untuk pair Top N dan pair di chart." />
+          <button id="wLogClear" class="btn">Bersihkan</button>
+        </div>
+        <div class="btab-tools hidden" data-for="liq">
+          <label class="chk"><input type="checkbox" id="liqOnlySym" /> hanya pair ini</label>
+          <span class="muted" id="liqSum"></span>
+        </div>
+      </div>
+
+      <div id="bAlerts" class="tab-body">
+        <div class="table-head hist-row"><span>Waktu</span><span>Pair</span><span>TF</span><span>Alert</span><span>Detail</span></div>
+        <div id="alertHistory" class="scroll"><div class="empty">Belum ada alert.</div></div>
+      </div>
+
+      <div id="bWhale" class="tab-body hidden">
+        <div class="table-head wlog-row"><span>Waktu</span><span>Pair</span><span>Notifikasi</span><span class="r">Harga</span><span class="r">Nilai</span><span>Detail</span></div>
+        <div id="whaleLog" class="scroll"><div class="empty">Belum ada notifikasi whale.</div></div>
+      </div>
+
+      <div id="bLiq" class="tab-body hidden">
+        <div class="table-head liq-row"><span>Waktu</span><span>Pair</span><span>Posisi</span><span class="r">Harga</span><span class="r">Nilai (USDT)</span></div>
+        <div id="liqList" class="scroll"><div class="empty">Menunggu likuidasi…</div></div>
+      </div>
+    </section>
+
+    <section id="whalePanel" class="panel whale hidden">
+      <div class="panel-head">
+        <h2>🐳 Whale</h2><span id="wSym" class="muted"></span>
+        <button id="wClose" class="x-btn" title="Sembunyikan panel">✕</button>
+      </div>
+      <div class="w-thr">
+        <label title="Kosongkan untuk memakai threshold default dari ⚙ Indikator">Threshold <b id="wSymThr"></b>
+          <input id="wThr" type="number" min="1000" step="1000" placeholder="default" /></label>
+        <span id="wThrNote" class="muted"></span>
+      </div>
+      <div id="wDelta" class="w-delta"></div>
+      <div class="w-sec">
+        <span>Posisi top trader</span>
+        <select id="wPeriod" class="sm" title="Periode data"></select>
+        <span id="wTopAt" class="muted"></span>
+      </div>
+      <div id="wDiv" class="w-div hidden"></div>
+      <div id="wTop" class="w-top"></div>
+      <div class="w-sec"><span>Feed whale</span><span id="wFeedSum" class="muted"></span></div>
+      <div class="table-head w-row"><span>Waktu</span><span>Sisi</span><span class="r">Harga</span><span class="r">Nilai</span></div>
+      <div id="wFeed" class="scroll"><div class="empty">Menunggu trade whale…</div></div>
+      <div class="scr-foot">
+        <div id="wStatus" class="muted"></div>
+        <div class="warn-note">Sumber: aggTrade Binance USDⓈ-M Futures pair aktif, bukan data on-chain. Satu "trade" = gabungan fill dengan waktu & sisi taker yang sama. Alat bantu analisis, bukan saran finansial.</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="disclaimer">⚠ Dashboard ini alat bantu analisis teknikal, <b>bukan saran finansial</b>. Sinyal indikator bisa salah; trading futures berisiko tinggi. Keputusan dan risiko sepenuhnya di tangan Anda.</footer>
+
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/indicators/structure.js"></script>
+  <script src="js/indicators/orderblock.js"></script>
+  <script src="js/indicators/quasimodo.js"></script>
+  <script src="js/indicators/fibonacci.js"></script>
+  <script src="js/analysis.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/overlay.js"></script>
+  <script src="js/studies.js"></script>
+  <script src="js/drawing.js"></script>
+  <script src="js/alerts.js"></script>
+  <script src="js/screener.js"></script>
+  <script src="js/whale.js"></script>
+  <script src="js/liqzones.js"></script>
+  <script src="js/layout.js"></script>
+  <script src="js/fullscreen.js"></script>
+</body>
+</html>
