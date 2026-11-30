@@ -26,5 +26,23 @@
   minBtn.addEventListener("click", () => set(true));
   strip.addEventListener("click", () => set(false));
   set(B.store.get("left_min", false) === true);
-  B.layout = { setLeftMin: set };
+
+  // Panel bawah (Riwayat Alert / Whale / Likuidasi / Backtest): ▾ minimize, ▴ buka lagi.
+  // Saat diminimize hanya baris tab yang tersisa; klik tab mana pun juga membukanya (lihat showBottomTab di alerts.js).
+  const bottomBtn = document.createElement("button");
+  bottomBtn.className = "tab-min bottom-min-btn";
+  document.querySelector(".liq .panel-head").appendChild(bottomBtn);
+  const isBottomMin = () => grid.classList.contains("bottom-min");
+  function setBottom(min) {
+    grid.classList.toggle("bottom-min", min);
+    bottomBtn.textContent = min ? "▴" : "▾";
+    bottomBtn.title = min ? "Tampilkan panel bawah" : "Minimize panel bawah";
+    B.store.set("bottom_min", min);
+    if (B.overlay) B.overlay.invalidate();
+    B.emit("bottom-min", min);
+  }
+  bottomBtn.addEventListener("click", () => setBottom(!isBottomMin()));
+  setBottom(B.store.get("bottom_min", false) === true);
+
+  B.layout = { setLeftMin: set, setBottomMin: setBottom, isBottomMin };
 })();

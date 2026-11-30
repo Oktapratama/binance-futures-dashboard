@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Binance Futures Terminal</title>
+  <title>Berdvills Terminal</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <div id="banner" class="banner hidden"></div>
 
   <header class="topbar">
-    <div class="brand">FUTURES<span>TERMINAL</span></div>
+    <div class="brand">BERDVILLS<span>TERMINAL</span></div>
     <div class="sym-box">
       <select id="symbolSelect" title="Pilih pair"></select>
       <span class="tag">PERP</span>
@@ -114,6 +114,7 @@
           <button data-btab="alerts" class="on">Riwayat Alert <span id="histCount" class="muted"></span></button>
           <button data-btab="whale">🐳 Whale <span id="wLogCount" class="tab-cnt hidden">0</span></button>
           <button data-btab="liq">Likuidasi</button>
+          <button data-btab="backtest">Backtest</button>
         </div>
         <div class="btab-tools" data-for="alerts">
           <span class="muted small-note">Klik baris untuk membuka pair</span>
@@ -130,21 +131,50 @@
           <label class="chk"><input type="checkbox" id="liqOnlySym" /> hanya pair ini</label>
           <span class="muted" id="liqSum"></span>
         </div>
+        <div class="btab-tools hidden" data-for="backtest">
+          <span id="btProg" class="muted small-note"></span>
+          <span id="btTfs" class="bt-tfs" title="Timeframe entry yang diuji (TF atas untuk filter bias ikut diambil otomatis)">
+            <label class="chk"><input type="checkbox" value="15m" /> 15m</label>
+            <label class="chk"><input type="checkbox" value="1h" /> 1h</label>
+            <label class="chk"><input type="checkbox" value="4h" /> 4h</label>
+          </span>
+          <label class="chk" title="Jarak maksimal (candle) antar kondisi agar dihitung sebagai satu kombinasi">Jendela
+            <select id="btWin" class="sm"><option value="1">1</option><option value="3">3</option><option value="5">5</option></select></label>
+          <button id="btRun" class="btn">Mulai</button>
+        </div>
       </div>
 
-      <div id="bAlerts" class="tab-body">
+      <div id="bAlerts" class="tab-body" data-bbody="alerts">
         <div class="table-head hist-row"><span>Waktu</span><span>Pair</span><span>TF</span><span>Alert</span><span>Detail</span></div>
         <div id="alertHistory" class="scroll"><div class="empty">Belum ada alert.</div></div>
       </div>
 
-      <div id="bWhale" class="tab-body hidden">
+      <div id="bWhale" class="tab-body hidden" data-bbody="whale">
         <div class="table-head wlog-row"><span>Waktu</span><span>Pair</span><span>Notifikasi</span><span class="r">Harga</span><span class="r">Nilai</span><span>Detail</span></div>
         <div id="whaleLog" class="scroll"><div class="empty">Belum ada notifikasi whale.</div></div>
       </div>
 
-      <div id="bLiq" class="tab-body hidden">
+      <div id="bLiq" class="tab-body hidden" data-bbody="liq">
         <div class="table-head liq-row"><span>Waktu</span><span>Pair</span><span>Posisi</span><span class="r">Harga</span><span class="r">Nilai (USDT)</span></div>
         <div id="liqList" class="scroll"><div class="empty">Menunggu likuidasi…</div></div>
+      </div>
+
+      <div id="bBacktest" class="tab-body hidden" data-bbody="backtest">
+        <div class="bt-bar"><div id="btBar"></div></div>
+        <div id="btFilter" class="scr-filter bt-filter">
+          <button id="btBack" class="hidden" title="Kembali ke daftar kondisi">← Kembali</button>
+          <select id="btTf" class="sm" title="Timeframe hasil"></select>
+          <span id="btDir">
+            <button data-d="0" class="on">Semua</button><button data-d="1" class="up">▲ Long</button><button data-d="-1" class="down">▼ Short</button>
+          </span>
+          <label class="chk" title="Kondisi dengan Win + Loss di bawah angka ini disembunyikan (sampel terlalu kecil untuk disimpulkan)">Min. sampel
+            <input id="btMin" class="bt-min" type="number" min="0" step="1" value="20" /></label>
+          <label class="chk"><input type="checkbox" id="btSmall" /> tampilkan sampel kecil ⚠</label>
+          <span id="btInfo" class="muted"></span>
+        </div>
+        <div id="btHead" class="table-head bt-row"></div>
+        <div id="btList" class="scroll"><div class="empty">Pilih timeframe lalu klik <b>Mulai</b>.</div></div>
+        <div class="warn-note bt-note">Hasil historis tidak menjamin hasil ke depan. Belum memperhitungkan fee, funding, dan slippage. Entry = close candle sinyal, TP = RR 1:2 (impas di winrate 33,3%). Bukan saran finansial.</div>
       </div>
     </section>
 
@@ -186,13 +216,17 @@
   <script src="js/indicators/quasimodo.js"></script>
   <script src="js/indicators/fibonacci.js"></script>
   <script src="js/analysis.js"></script>
+  <script src="js/backtest/engine.js"></script>
+  <script src="js/backtest/stats.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/klines.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/overlay.js"></script>
   <script src="js/studies.js"></script>
   <script src="js/drawing.js"></script>
   <script src="js/alerts.js"></script>
   <script src="js/screener.js"></script>
+  <script src="js/backtest.js"></script>
   <script src="js/whale.js"></script>
   <script src="js/liqzones.js"></script>
   <script src="js/layout.js"></script>
