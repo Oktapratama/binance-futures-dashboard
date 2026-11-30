@@ -163,6 +163,32 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .btabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
 .btab-tools{margin-left:auto;display:flex;align-items:center;gap:10px}
 .small-note{font-size:10px}
+/* ---------- tab Backtest ---------- */
+.bt-tfs{display:flex;gap:8px}
+#btRun.on{border-color:var(--down);color:var(--down)}
+.bt-bar{height:2px;background:transparent;flex:none}
+.bt-bar > div{height:100%;width:0;background:var(--accent);transition:width .3s}
+.bt-filter{gap:6px}
+.bt-filter .chk{font-size:11px}
+.bt-min{width:46px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:1px 4px;font:inherit}
+#btInfo{margin-left:auto;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bt-row{display:grid;grid-template-columns:minmax(0,2.4fr) 70px repeat(5,minmax(44px,.5fr)) 74px 64px 70px;gap:6px;align-items:center}
+.bt-row.detail,.table-head.bt-row.detail{grid-template-columns:minmax(0,2.4fr) repeat(5,minmax(44px,.5fr)) 74px 64px 70px}
+.table-head.bt-row span{white-space:nowrap;cursor:pointer;user-select:none}
+.table-head.bt-row span:hover{color:var(--text)}
+.table-head.bt-row .active::after{content:" ▾"} .table-head.bt-row .active.asc::after{content:" ▴"}
+#btList .bt-row{padding:3px 10px;border-bottom:1px solid #1b212b;cursor:pointer}
+#btList .bt-row:hover{background:var(--panel2)}
+#btList .bt-row.small{opacity:.55}
+#btList .bt-row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-note{margin:0;padding:3px 10px;border-top:1px solid var(--line);flex:none}
+
+/* minimize panel bawah: hanya baris tab yang tersisa, chart mengisi sisanya */
+.bottom-min-btn{flex:none;margin-left:4px}
+.grid.bottom-min{grid-template-rows:minmax(0,1fr) auto}
+.grid.bottom-min .liq > .tab-body,.grid.bottom-min .liq .btab-tools{display:none!important}
+.grid.bottom-min .liq .panel-head{border-bottom:0}
+.grid.bottom-min .bottom-min-btn{margin-left:auto}
 .hist-row{display:grid;grid-template-columns:70px 100px 36px minmax(0,1.4fr) minmax(0,1fr);gap:8px;align-items:center}
 #alertHistory .hist-row{padding:3px 10px;border-bottom:1px solid #1b212b;border-left:2px solid transparent}
 #alertHistory .hist-row[data-s]{cursor:pointer}
@@ -266,4 +292,6 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
   .grid.left-min .left-strip .v{writing-mode:horizontal-tb}
   .whale{height:640px}
   .chart{height:560px}.liq{height:320px}.pairs{height:420px}
+  .grid.bottom-min{grid-template-rows:auto}
+  .grid.bottom-min .liq{height:auto}
 }

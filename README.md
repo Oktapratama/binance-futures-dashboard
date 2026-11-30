@@ -1,4 +1,4 @@
-# Binance Futures Terminal
+# Berdvills Terminal
 
 Dashboard trading-terminal untuk **Binance USDⓈ-M Futures**. Semua data diambil langsung dari Binance (REST `fapi.binance.com` + WebSocket `fstream.binance.com`), data publik, **tanpa API key**.
 
@@ -7,7 +7,7 @@ Dashboard trading-terminal untuk **Binance USDⓈ-M Futures**. Semua data diambi
 - **Daftar pair**: semua perpetual USDT, harga, % 24 jam, funding rate. Bisa dicari dan diurutkan (klik judul kolom). Klik baris untuk ganti pair. Klik ikon **🐳** di depan nama pair untuk menambah/menghapus pair itu dari watchlist whale (ikon menyala = sedang dipantau).
 - Panel kiri (**Pair / Screener Bias**) bisa di-minimize dengan tombol **«** di baris tab supaya chart lebih lebar; klik strip **»** untuk membukanya lagi.
 - **Chart candlestick** + volume (TradingView Lightweight Charts), interval 1m / 5m / 15m / 1h / 4h / 1d, update live. Tombol **⛶** (atau tombol **F**) membuat chart **layar penuh** beserta indikator, drawing tools, dan pengaturannya. Keluar dengan klik **✕ Keluar**, tekan **F**, atau **Esc**. Selama layar penuh, tombol pair di kanan atas (misalnya **BTCUSDT ▾**, atau tombol **P**) membuka daftar pair: ketik untuk mencari, ↑/↓ lalu **Enter** atau klik untuk pindah pair tanpa keluar dari layar penuh.
-- **Panel bawah** dengan tiga tab: **Riwayat Alert** (default; klik baris untuk membuka pair-nya), **🐳 Whale** (notifikasi whale), dan **Likuidasi**.
+- **Panel bawah** dengan empat tab: **Riwayat Alert** (default; klik baris untuk membuka pair-nya), **🐳 Whale** (notifikasi whale), **Likuidasi**, dan **Backtest** (lihat [Backtest](#8-backtest)). Tombol **▾** di kanan header me-minimize panel ini (hanya baris tab yang tersisa, chart membesar; jumlah alert & badge whale tetap terlihat). Klik **▴** atau tab mana pun untuk membukanya lagi. Status diingat setelah refresh.
 - **Feed likuidasi** (tab Likuidasi) seluruh pasar secara live (bisa difilter ke pair aktif). Baris kuning = likuidasi ≥ $100K.
 
 - **Screener bias multi-timeframe** (tab di panel kiri), **alert/notifikasi** (tombol 🔔), **indikator Order Block, Quasimodo, Fibonacci otomatis**, dan **drawing tools**. Lihat bagian [Fitur analisis](#fitur-analisis).
@@ -193,6 +193,49 @@ Kotak kuning **"Top trader dan ritel berlawanan arah"** muncul bila rasio posisi
 - Zona dihapus setelah harga menyentuhnya. Jumlah zona maksimal bisa diatur.
 - **Titik likuidasi asli**: lingkaran dari stream `!forceOrder@arr` (merah = long dilikuidasi, hijau = short dilikuidasi, ukuran mengikuti nilai). Hanya selama halaman terbuka, dan Binance hanya mengirim maksimal satu likuidasi per pair per detik di stream ini, jadi bukan daftar lengkap.
 
+### 8. Backtest
+Tab **Backtest** di panel bawah menghitung **winrate (%)** dan **jumlah kemunculan** setiap kondisi indikator beserta kombinasinya pada **Top 50 pair** (volume 24 jam terbesar), memakai logika indikator yang sama persis dengan chart dan pengaturan **⚙ Indikator** yang sedang aktif.
+
+**Cara pakai**
+1. Centang timeframe entry yang diuji (**15m**, **1h**, **4h**; default ketiganya) dan pilih **Jendela** kombinasi (1 / 3 / 5 candle, default 3).
+2. Klik **Mulai**. Progress, pair yang sedang diproses, dan perkiraan sisa waktu tampil di header. Dashboard tetap bisa dipakai selama proses. Klik **Stop** untuk menghentikan (hasil parsial tetap ditampilkan dan ditandai *DIHENTIKAN*).
+3. Atur tampilan: pilih TF hasil (atau **Semua TF**), arah (**Semua / Long / Short**), **Min. sampel**, dan **tampilkan sampel kecil**. Klik judul kolom untuk mengurutkan (default Winrate).
+4. Klik baris kondisi untuk melihat **rincian per pair**; klik pair untuk membukanya di chart; **← Kembali** ke daftar kondisi.
+
+Hasil terakhir (beserta tanggal dan parameternya) disimpan di browser dan langsung tampil setelah refresh.
+
+**Kondisi yang diuji** (masing-masing Long dan Short):
+
+| Kondisi | Sinyal | Stop loss (+ buffer 0,2 × ATR14) |
+|---|---|---|
+| Hit Quasimodo | Harga masuk zona entry QM yang belum invalid | Di luar head (LL untuk Long, HH untuk Short) |
+| Hit Order Block | Harga masuk OB aktif yang belum ditembus | Di luar kotak OB |
+| Hit Golden Pocket | Harga masuk area 0.618–0.65 fib otomatis | Di luar level 0.786 |
+| Break struktur | BOS / CHoCH searah | Di luar swing low/high terakhir yang terkonfirmasi |
+| Bias skor ±3 | Skor bias naik melewati +3 (Long) / turun melewati −3 (Short) | Di luar swing low/high terakhir yang terkonfirmasi |
+| QM + Golden Pocket, OB + Golden Pocket, QM + OB, QM + OB + Golden Pocket | Semua komponen bersinyal **searah** di dalam jendela kombinasi; entry di candle komponen terakhir | SL komponen yang paling jauh dari entry |
+| *(setiap kondisi di atas)* **+ EMA200** | Long hanya bila close > EMA200, Short hanya bila close < EMA200 | sama |
+| *(setiap kondisi di atas)* **+ Bias TF atas** | Label bias candle TF atas terakhir yang **sudah close** searah (15m→1h, 1h→4h, 4h→1d) | sama |
+
+Satu zona OB/QM atau satu leg fib hanya dihitung **sekali** (sentuhan pertama setelah zona diketahui).
+
+**Aturan trade**
+- **Entry** = close candle sinyal. **Take profit** = RR 1:2 dari jarak SL.
+- **Win** = TP tersentuh lebih dulu. **Loss** = SL tersentuh lebih dulu. Bila TP dan SL kena di candle yang sama dihitung **Loss** (konservatif).
+- **Expired** = tidak kena TP/SL dalam 50 candle (tidak masuk winrate).
+- **Skip** = jarak SL lebih dari 3 × ATR(14), atau close candle entry sudah melewati SL (tidak masuk winrate).
+- Trade di ujung data yang belum selesai (< 50 candle tersisa dan belum kena TP/SL) **dibuang** dari semua hitungan.
+- **Winrate %** = Win / (Win + Loss) × 100. Dengan RR 1:2, titik impas ada di **33,3%** (hijau di atasnya, merah di bawahnya).
+- **Avg R** = (2 × Win − Loss) / (Win + Loss). **Profit factor** = 2 × Win / Loss (∞ bila tanpa Loss).
+- **Muncul (n)** = Win + Loss + Expired + Skip.
+- **Min. sampel** (default 20): kondisi dengan Win + Loss di bawah angka ini disembunyikan karena terlalu sedikit untuk disimpulkan. Centang **tampilkan sampel kecil** untuk melihatnya (ditandai ⚠).
+
+**Tanpa lookahead.** Mesin backtest memutar ulang candle satu per satu. Pivot baru dipakai setelah terkonfirmasi (sesuai panjang pivot), zona dievaluasi dengan keadaan candle sebelumnya, dan candle yang belum close dibuang. Skor bias dan fib di setiap candle dijamin sama dengan yang tampil di chart pada saat itu (diuji otomatis, lihat `tests/`).
+
+**Data & rate limit.** 1500 candle per pair per TF (bobot API 10 per request), jeda `BACKTEST_DELAY_MS` (default 500 ms ≈ 1200 bobot/menit dari batas 2400). TF atas untuk filter bias ikut diambil otomatis. Satu kali backtest 3 TF ≈ 200 request ≈ **2–4 menit** tergantung koneksi. Bila Binance membalas HTTP 429/418, proses berhenti dengan hasil parsial sampai waktu `Retry-After` lewat. Candle di-cache di memori (TTL sama dengan screener), jadi menjalankan ulang dalam beberapa menit lebih cepat. Pair dengan kurang dari 250 candle di suatu TF dilewati.
+
+**Keterbatasan.** Hasil historis tidak menjamin hasil ke depan. Belum memperhitungkan **fee, funding, dan slippage**. Hanya Top 50 pair dan 1500 candle terakhir (15m ≈ 15 hari, 1h ≈ 62 hari, 4h ≈ 250 hari). Hasil berubah bila pengaturan ⚙ Indikator (pivot, mitigasi) diubah.
+
 ## Cara buka di VS Code
 1. VS Code → **File → Open Folder…** → pilih folder `binance-futures-dashboard`.
 2. Pasang ekstensi **Live Server** (Ritwick Dey) dari tab Extensions.
@@ -214,7 +257,7 @@ Kalau muncul banner merah **"Gagal terhubung ke Binance"**, biasanya domain Bina
 
 > **Catatan path WebSocket:** Binance memindahkan stream pasar USDⓈ-M Futures ke `wss://fstream.binance.com/market/stream`. Path lama `/stream` masih bisa tersambung tetapi tidak mengirim data (status bisa terlihat "Live" padahal harga & candle tidak bergerak). Path diatur di `WS_STREAM_PATH` (default `/market/stream`). Bila sebuah stream tersambung tetapi tidak menerima data selama 20 detik, dashboard menampilkan banner peringatan.
 
-Pengaturan lain di file yang sama: pair & interval default, batas baris likuidasi, nilai minimum likuidasi yang ditampilkan, pengaturan screener (`SCREENER_TOP`, `SCREENER_KLINES`, `SCREENER_DELAY_MS`), dan jeda backfill whale (`WHALE_DELAY_MS`). Semua fitur Whale memakai `REST_BASE` / `WS_BASE` yang sama; bila memakai relay, relay juga harus meneruskan path `/futures/data/...`.
+Pengaturan lain di file yang sama: pair & interval default, batas baris likuidasi, nilai minimum likuidasi yang ditampilkan, pengaturan screener (`SCREENER_TOP`, `SCREENER_KLINES`, `SCREENER_DELAY_MS`), backtest (`BACKTEST_TOP`, `BACKTEST_KLINES`, `BACKTEST_DELAY_MS`), dan jeda backfill whale (`WHALE_DELAY_MS`). Semua fitur Whale memakai `REST_BASE` / `WS_BASE` yang sama; bila memakai relay, relay juga harus meneruskan path `/futures/data/...`.
 
 ## Struktur
 ```
@@ -230,16 +273,23 @@ binance-futures-dashboard/
     │   ├── quasimodo.js       ← deteksi pola QM
     │   └── fibonacci.js       ← fibonacci otomatis
     ├── analysis.js            ← menjalankan semua indikator + skor bias (dipakai chart & screener)
+    ├── backtest/
+    │   ├── engine.js          ← replay candle tanpa lookahead → sinyal QM/OB/GP/BOS/bias + skor bias per candle
+    │   └── stats.js           ← simulasi trade (SL/TP/expired/skip), kombinasi, filter, agregasi winrate
     ├── app.js                 ← dashboard utama (header, pair, chart, likuidasi)
+    ├── klines.js              ← pengambil candle bersama (screener & backtest) + deteksi rate limit
     ├── settings.js            ← panel ⚙ Indikator
     ├── overlay.js             ← canvas di atas chart + konversi waktu/harga ↔ piksel
     ├── studies.js             ← menggambar OB, QM, Fib, EMA, badge bias di chart
     ├── drawing.js             ← drawing tools
     ├── alerts.js              ← alert, toast, suara, notifikasi desktop
     ├── screener.js            ← screener bias multi-timeframe
+    ├── backtest.js            ← tab Backtest: ambil data, jalankan mesin, tabel hasil
     ├── whale.js               ← whale tracker: feed aggTrade, delta, CVD, top trader, alert whale
     ├── liqzones.js            ← estimasi zona likuidasi + titik likuidasi asli
+    ├── layout.js              ← minimize panel kiri & panel bawah
     └── fullscreen.js          ← chart layar penuh
+tests/                         ← test mesin backtest (jalankan: node --test "tests/*.test.js", Node 20+)
 ```
 
-Data yang disimpan di localStorage (prefix `bft_`): pair & interval terakhir, pengaturan indikator (`bft_ind`), gambar (`bft_draw_<PAIR>_<TF>`), hasil screener (`bft_scr_mtf`), pengaturan & riwayat alert (`bft_alert_cfg`, `bft_alert_log`), serta threshold whale per pair (`bft_whale_thr`), watchlist & override nilai alert (`bft_whale_wl`), notifikasi whale (`bft_whale_log`), periode top trader (`bft_whale_period`), dan status panel Whale (`bft_whale_panel`). Untuk reset semuanya, hapus data situs di browser.
+Data yang disimpan di localStorage (prefix `bft_`): pair & interval terakhir, pengaturan indikator (`bft_ind`), gambar (`bft_draw_<PAIR>_<TF>`), hasil screener (`bft_scr_mtf`), pengaturan & riwayat alert (`bft_alert_cfg`, `bft_alert_log`), serta threshold whale per pair (`bft_whale_thr`), watchlist & override nilai alert (`bft_whale_wl`), notifikasi whale (`bft_whale_log`), periode top trader (`bft_whale_period`), status panel Whale (`bft_whale_panel`), status minimize panel bawah (`bft_bottom_min`), serta pilihan & hasil terakhir backtest (`bft_bt_cfg`, `bft_bt_last`). Untuk reset semuanya, hapus data situs di browser.

@@ -283,7 +283,7 @@
 
   // ---------- panel bawah: tab Riwayat Alert / Likuidasi ----------
   const histEl = $("alertHistory"), bAlerts = $("bAlerts");
-  const historyVisible = () => !bAlerts.classList.contains("hidden") && !document.hidden;
+  const historyVisible = () => !bAlerts.classList.contains("hidden") && !document.hidden && !(B.layout && B.layout.isBottomMin());
   function renderHistory(fresh) {
     $("histCount").textContent = log.length ? `(${log.length})` : "";
     histEl.innerHTML = log.length ? log.map((a, i) =>
@@ -301,12 +301,12 @@
   $("histClear").addEventListener("click", () => {
     if (log.length && confirm("Hapus semua riwayat alert?")) { log = []; B.store.set("alert_log", log); renderHistory(); renderLog(); }
   });
+  // Tab baru cukup menambah [data-btab], .btab-tools[data-for] dan .tab-body[data-bbody] di HTML.
   function showBottomTab(t) {
     document.querySelectorAll(".liq [data-btab]").forEach((b) => b.classList.toggle("on", b.dataset.btab === t));
     document.querySelectorAll(".liq .btab-tools").forEach((el) => el.classList.toggle("hidden", el.dataset.for !== t));
-    bAlerts.classList.toggle("hidden", t !== "alerts");
-    $("bWhale").classList.toggle("hidden", t !== "whale");
-    $("bLiq").classList.toggle("hidden", t !== "liq");
+    document.querySelectorAll(".liq [data-bbody]").forEach((el) => el.classList.toggle("hidden", el.dataset.bbody !== t));
+    if (B.layout && B.layout.isBottomMin()) B.layout.setBottomMin(false); // klik tab saat diminimize = buka lagi
     B.store.set("btab", t);
     if (t === "alerts") { unread = 0; renderBadge(); }
     B.emit("btab", t);
@@ -315,10 +315,12 @@
     const b = e.target.closest("[data-btab]"); if (b) showBottomTab(b.dataset.btab);
   });
   document.addEventListener("visibilitychange", () => { if (historyVisible()) { unread = 0; renderBadge(); } });
+  B.on("bottom-min", () => { if (historyVisible()) { unread = 0; renderBadge(); } });
 
   indexDrawings();
   const savedTab = B.store.get("btab", "alerts");
-  showBottomTab(["alerts", "whale", "liq"].includes(savedTab) ? savedTab : "alerts");
+  const tabNames = [...document.querySelectorAll(".liq [data-btab]")].map((b) => b.dataset.btab);
+  showBottomTab(tabNames.includes(savedTab) ? savedTab : "alerts");
   renderHistory();
   renderBadge();
   B.on("tz", () => { renderHistory(); renderLog(); });

@@ -25,6 +25,11 @@ window.DASH_CONFIG = {
   SCREENER_KLINES: 499,       // candle per pair (<500 = bobot API 2 per request)
   SCREENER_DELAY_MS: 250,     // jeda antar request (menjaga rate limit Binance)
 
+  // Backtest (1500 candle = bobot API 10 per request; jeda 500 ms ≈ 1200 bobot/menit dari batas 2400)
+  BACKTEST_TOP: 50,           // jumlah pair (volume 24 jam terbesar)
+  BACKTEST_KLINES: 1500,      // candle per pair per TF
+  BACKTEST_DELAY_MS: 500,     // jeda antar request
+
   // Whale tracker
   WHALE_DELAY_MS: 300         // jeda antar request backfill /fapi/v1/aggTrades (bobot 20 per request)
 };
