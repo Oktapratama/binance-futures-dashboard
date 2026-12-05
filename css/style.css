@@ -267,3 +267,44 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
   .whale{height:640px}
   .chart{height:560px}.liq{height:320px}.pairs{height:420px}
 }
+
+/* ---------- mode switch Trading | Backtest ---------- */
+.mode-sw{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.mode-sw button{background:var(--panel2);color:var(--muted);border:0;font:inherit;font-weight:700;padding:4px 10px;cursor:pointer}
+.mode-sw button+button{border-left:1px solid var(--line)}
+.mode-sw button:hover{color:var(--text)}
+.mode-sw button.on{background:#2a2410;color:var(--accent)}
+.bt-hide{display:none!important}
+
+/* ---------- tampilan Backtest ---------- */
+.bt-view{display:grid;gap:4px;padding:4px;height:calc(100vh - 58px - 22px);
+  grid-template-columns:290px minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) 230px;
+  grid-template-areas:"side sum" "side chart" "side list"}
+.bt-side{grid-area:side}.bt-sum{grid-area:sum}.bt-chart{grid-area:chart;position:relative}.bt-list{grid-area:list}
+.bt-form{padding:0 10px 8px}
+.bt-form fieldset{border:0;border-top:1px solid var(--line);margin:8px 0 0;padding:6px 0 0}
+.bt-form fieldset:first-child{border-top:0}
+.bt-form legend{color:var(--accent);font-weight:700;padding-right:6px}
+.bt-form .f{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0}
+.bt-form .f span{display:flex;align-items:center;gap:5px}
+.bt-form .f.sub{padding-left:20px;color:var(--muted)}
+.bt-form input[type=number],.bt-form input[type=date]{width:118px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit;color-scheme:dark}
+.bt-form input[type=number]{width:64px}
+.bt-form select.sm{max-width:150px}
+.bt-quick{display:flex;gap:4px;justify-content:flex-end;padding:3px 0}
+.bt-quick .btn{padding:1px 6px;font-size:11px}
+.bt-actions{padding:8px 10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.bt-run{padding:6px;font-weight:700;color:var(--accent)}
+.bt-sum{flex-direction:row;flex-wrap:wrap;gap:4px 18px;padding:8px 12px;align-items:flex-start}
+.bt-card{display:flex;flex-direction:column;min-width:84px}
+.bt-card label{color:var(--muted);font-size:10px}
+.bt-card b{font-size:16px;font-weight:700}
+.bt-break{flex-basis:100%;display:flex;flex-wrap:wrap;gap:2px 18px;font-size:11px;border-top:1px solid var(--line);padding-top:5px}
+.bt-chart .chart-wrap{flex:1}
+.bt-eq{height:110px;border-top:1px solid var(--line);position:relative}
+.bt-eq-label{position:relative;left:0;top:0;padding:2px 8px;background:none}
+.bt-row{display:grid;grid-template-columns:34px 46px 50px 1.2fr 1fr 1fr 1fr 1.2fr 54px 70px;gap:6px}
+#btTrades .bt-row{padding:2px 10px;border-bottom:1px solid #1b212b;cursor:pointer}
+#btTrades .bt-row:hover{background:var(--panel2)}
+#btTrades .bt-row.sel{background:#2a2410}

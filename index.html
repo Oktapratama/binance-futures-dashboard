@@ -11,6 +11,9 @@
 
   <header class="topbar">
     <div class="brand">FUTURES<span>TERMINAL</span></div>
+    <div id="modeSw" class="mode-sw" title="Pindah tampilan">
+      <button data-mode="trade" class="on">Trading</button><button data-mode="bt">Backtest</button>
+    </div>
     <div class="sym-box">
       <select id="symbolSelect" title="Pilih pair"></select>
       <span class="tag">PERP</span>
@@ -25,7 +28,7 @@
     <div class="stat"><label>Low 24j</label><b id="hLow">-</b></div>
     <div class="stat"><label>Vol 24j (USDT)</label><b id="hVol">-</b></div>
     <div class="conn"><span id="connDot" class="dot"></span><span id="connText">Menghubungkan…</span></div>
-    <button id="whaleBtn" class="btn" title="Tampilkan / sembunyikan panel Whale">🐳 Whale</button>
+    <button id="whaleBtn" class="btn trade-only" title="Tampilkan / sembunyikan panel Whale">🐳 Whale</button>
     <button id="alertBtn" class="btn bell-btn" title="Alert &amp; riwayat">🔔<span id="alertCount" class="cnt hidden">0</span></button>
   </header>
   <div id="alertPop" class="set-pop alert-pop hidden"></div>
@@ -176,6 +179,33 @@
     </section>
   </main>
 
+  <main id="btView" class="bt-view hidden">
+    <section class="panel bt-side">
+      <div class="panel-head"><h2>Backtest</h2></div>
+      <div id="btForm" class="scroll bt-form"></div>
+      <div class="bt-actions">
+        <button id="btRun" class="btn bt-run">▶ Jalankan backtest</button>
+        <div id="btStatus" class="muted">Pilih pair, rentang tanggal, dan setup, lalu jalankan.</div>
+        <div class="warn-note">Sinyal hanya memakai data yang sudah tersedia saat itu (pivot terkonfirmasi setelah N candle). Entry = order limit di tepi zona / level fib. SL &amp; TP di candle yang sama dihitung SL. Hasil masa lalu tidak menjamin hasil ke depan, bukan saran finansial.</div>
+      </div>
+    </section>
+    <section id="btSum" class="panel bt-sum"><div class="empty">Belum ada hasil.</div></section>
+    <section class="panel bt-chart">
+      <div class="panel-head"><h2 id="btTitle">Chart</h2><span class="muted small-note">Klik baris trade untuk melihat entry, SL, dan TP di chart</span></div>
+      <div id="btChart" class="chart-wrap"></div>
+      <div class="sub-label bt-eq-label">Ekuitas (R kumulatif)</div>
+      <div id="btEq" class="bt-eq"></div>
+    </section>
+    <section class="panel bt-list">
+      <div class="panel-head">
+        <div id="btFilter" class="intervals"><button data-f="all" class="on">Semua</button><button data-f="OB">OB</button><button data-f="QM">QM</button><button data-f="FIB">Fib</button></div>
+        <span id="btCount" class="muted"></span>
+      </div>
+      <div class="table-head bt-row"><span>#</span><span>Setup</span><span>Arah</span><span>Entry</span><span class="r">Harga</span><span class="r">SL</span><span class="r">TP</span><span>Keluar</span><span>Hasil</span><span class="r">R</span></div>
+      <div id="btTrades" class="scroll"><div class="empty">Belum ada trade.</div></div>
+    </section>
+  </main>
+
   <footer class="disclaimer">⚠ Dashboard ini alat bantu analisis teknikal, <b>bukan saran finansial</b>. Sinyal indikator bisa salah; trading futures berisiko tinggi. Keputusan dan risiko sepenuhnya di tangan Anda.</footer>
 
   <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
@@ -197,5 +227,6 @@
   <script src="js/liqzones.js"></script>
   <script src="js/layout.js"></script>
   <script src="js/fullscreen.js"></script>
+  <script src="js/backtest.js"></script>
 </body>
 </html>
