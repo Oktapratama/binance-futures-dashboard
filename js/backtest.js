@@ -1,5 +1,6 @@
 /* Mode Backtest: tampilan terpisah (tombol "Trading | Backtest" di header) untuk menguji setup
-   Order Block, Quasimodo, dan Fibonacci pada data historis kline Binance USDⓈ-M Futures.
+   Order Block, Quasimodo, dan Fibonacci pada data historis kline Binance USDⓈ-M Futures dari arsip resmi data.binance.vision
+   (js/bt-data.js: unduh otomatis / impor CSV, disimpan di IndexedDB). Backtest tidak memanggil API Binance.
 
    Aturan anti-lookahead:
    - Pivot dianggap terkonfirmasi setelah N candle di kanannya selesai (N = panjang pivot).
@@ -9,13 +10,10 @@
    Di candle entry hanya SL yang dicek (konservatif). Gap melewati SL/TP diisi di harga open. */
 (() => {
   "use strict";
-  const B = window.BFT, TA = B.ta, C = window.DASH_CONFIG;
+  const B = window.BFT, TA = B.ta, BD = B.btData;
   const $ = (id) => document.getElementById(id);
-  const REST = C.REST_BASE.replace(/\/+$/, "");
   const ITVS = ["1m", "5m", "15m", "1h", "4h", "1d"];
   const DAY = 86400000;
-  const PAGE = 1500;        // candle per request (bobot 10)
-  const MAX_REQ = 80;       // batas request per backtest (= 120.000 candle)
   const FIB_LEVELS = ["0.5", "0.618", "0.65", "0.786"];
   const app = B.app;
   const fmtP = (p) => app.fmtPrice(p);
@@ -53,10 +51,13 @@
   //  Form & pengaturan (disimpan di bft_bt_cfg)
   // ============================================================
   const ind = B.settings ? B.settings.get() : null;
-  const today = new Date();
-  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  // Tanggal form = tanggal UTC (sama dengan arsip). Arsip paling baru = kemarin (UTC).
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const todayUTC = () => Math.floor(Date.now() / DAY) * DAY;
+  const yesterday = () => iso(todayUTC() - DAY);
+  const MAX_FROM = "2020-01-01";
   const DEF = {
-    sym: "", itv: "", from: iso(new Date(today.getTime() - 60 * DAY)), to: iso(today),
+    sym: "", itv: "", from: iso(todayUTC() - 60 * DAY), to: iso(todayUTC() - DAY), autoDl: true,
     ob: { on: true, pivot: ind ? ind.ob.pivot : 5 },
     qm: { on: true, pivot: ind ? ind.qm.pivot : 5 },
     fib: { on: true, pivot: ind ? ind.fib.pivot : 10, level: "0.618", tp: "rr" },
@@ -72,6 +73,7 @@
     return out;
   }
   let cfg = loadCfg();
+  let running = false;
 
   function renderForm() {
     const num = (id, v, min, max, step) => `<input id="${id}" type="number" value="${v}" min="${min}" max="${max}" step="${step || 1}" />`;
@@ -85,7 +87,16 @@
         <label class="f"><span>Timeframe</span><select id="btItv" class="sm">${ITVS.map((i) => `<option${i === (cfg.itv || app.getInterval()) ? " selected" : ""}>${i}</option>`).join("")}</select></label>
         <label class="f"><span>Dari</span><input id="btFrom" type="date" value="${cfg.from}" /></label>
         <label class="f"><span>Sampai</span><input id="btTo" type="date" value="${cfg.to}" /></label>
-        <div class="bt-quick">${[7, 30, 90, 180, 365].map((d) => `<button type="button" class="btn" data-days="${d}">${d < 365 ? d + "h" : "1th"}</button>`).join("")}</div>
+        <div class="bt-quick">${[[30, "30h"], [90, "90h"], [365, "1th"], [1095, "3th"], ["max", "Maks"]].map(([d, t]) => `<button type="button" class="btn" data-days="${d}"${d === "max" ? ` title="Dari ${MAX_FROM}"` : ""}>${t}</button>`).join("")}</div>
+      </fieldset>
+      <fieldset><legend>Data arsip</legend>
+        <label class="f" title="Saat backtest dijalankan, file arsip data.binance.vision yang belum tersimpan di browser diunduh otomatis"><span>${chk("btAutoDl", cfg.autoDl)} Unduh otomatis yang belum ada</span></label>
+        <div class="bt-quick bt-dl">
+          <button type="button" id="btDl" class="btn" title="Unduh arsip untuk pair, timeframe, dan rentang di atas tanpa menjalankan backtest">⭳ Unduh data</button>
+          <button type="button" id="btImp" class="btn" title="Impor file kline Binance (.csv atau .zip dari data.binance.vision)">📂 Impor CSV/ZIP</button>
+          <input type="file" id="btImpFile" accept=".csv,.zip" multiple hidden />
+        </div>
+        <div id="btStore" class="bt-store"></div>
       </fieldset>
       <fieldset><legend>Setup</legend>
         <label class="f"><span>${chk("btObOn", cfg.ob.on)} Order Block</span></label>
@@ -116,7 +127,7 @@
       qm: { on: $("btQmOn").checked, pivot: Math.round(n("btQmPiv", 5)) },
       fib: { on: $("btFibOn").checked, pivot: Math.round(n("btFibPiv", 10)), level: $("btFibLvl").value, tp: $("btFibTp").value },
       side: $("btSide").value, rr: n("btRR", 2), slAtr: n("btSlAtr", 0.1), expiry: Math.round(n("btExp", 50)),
-      fee: n("btFee", 0.04), oneAtATime: $("btOne").checked,
+      fee: n("btFee", 0.04), oneAtATime: $("btOne").checked, autoDl: $("btAutoDl").checked,
     };
     B.store.set("bt_cfg", cfg);
     return cfg;
@@ -193,35 +204,70 @@
 
 
   // ============================================================
-  //  Data historis: /fapi/v1/klines dengan paginasi
+  //  Data historis: arsip data.binance.vision (lihat js/bt-data.js)
   // ============================================================
-  const cache = new Map();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function fetchKlines(sym, itv, start, end, onProg) {
-    const key = [sym, itv, start, end].join("|");
-    if (cache.has(key)) return cache.get(key);
-    const step = TA.SEC[itv] * 1000;
-    const need = Math.ceil((end - start) / step / PAGE);
-    if (need > MAX_REQ) throw new Error(`Rentang terlalu panjang untuk ${itv} (±${need} request, maksimal ${MAX_REQ}). Perpendek rentang tanggal atau pakai timeframe lebih besar.`);
-    const out = [];
-    let t = start, n = 0;
-    while (t < end) {
-      let res;
-      try { res = await fetch(`${REST}/fapi/v1/klines?symbol=${sym}&interval=${itv}&startTime=${t}&endTime=${end}&limit=${PAGE}`); }
-      catch (e) { throw new Error(`Binance tidak bisa diakses (${e.message}). Pastikan Secure DNS / WARP aktif.`); }
-      if (!res.ok) throw new Error(`Binance membalas HTTP ${res.status}` + (res.status === 429 || res.status === 418 ? " (rate limit, tunggu sebentar)" : ""));
-      const rows = await res.json();
-      if (!rows.length) break;
-      for (const r of rows) out.push({ time: Math.floor(r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], vol: +r[5], closeT: r[6] });
-      n++; onProg && onProg(out.length, need, n);
-      t = rows[rows.length - 1][0] + 1;
-      if (rows.length < PAGE) break;
-      await sleep(250);
-    }
-    // buang candle yang belum close
-    while (out.length && out[out.length - 1].closeT > Date.now()) out.pop();
-    cache.set(key, out);
-    return out;
+  const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  const fmtD = (sec) => { const d = new Date(sec * 1000); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${String(d.getUTCFullYear()).slice(2)}`; };
+  const nf = (n) => n.toLocaleString("id-ID");
+
+  // Rentang form -> [from, to) dalam ms UTC; "Sampai" dipotong ke kemarin (arsip paling baru).
+  function range(c) {
+    const from = Date.parse(c.from + "T00:00:00Z"), want = Date.parse(c.to + "T00:00:00Z") + DAY;
+    const to = Math.min(want, todayUTC());
+    return { from, to, clipped: want > to };
+  }
+
+  async function refreshStore() {
+    const el = $("btStore"); if (!el) return;
+    let list = [];
+    try { list = await BD.db.list(); } catch (e) { el.innerHTML = `<div class="muted">Daftar data tersimpan tidak bisa dibaca (${esc(e.message || e)}).</div>`; return; }
+    el.innerHTML = list.length ? list.map((g) =>
+      `<div class="bt-store-row" data-sym="${esc(g.sym)}" data-itv="${esc(g.itv)}" title="Klik untuk memakai pair & timeframe ini">` +
+      `<span><b>${esc(g.sym)}</b> ${esc(g.itv)} · ${nf(g.bars)} candle · ${fmtD(g.from)}–${fmtD(g.to)}</span>` +
+      `<button type="button" class="bt-store-del" data-del="1" title="Hapus data ini dari browser">✕</button></div>`).join("")
+      : `<div class="muted">Belum ada data tersimpan.</div>`;
+  }
+
+  function setBusy(b) {
+    running = b;
+    for (const id of ["btRun", "btDl", "btImp"]) if ($(id)) $(id).disabled = b;
+  }
+
+  const progMsg = (verb) => (done, total, info) => status(total
+    ? `${verb} arsip… ${done}/${total} file${info && info.name ? ` (${esc(info.name)})` : ""}`
+    : "Membaca data tersimpan…");
+  const tailMsg = (r, clipped) => [
+    clipped ? `data arsip s/d ${yesterday()}` : "",
+    r.missing && r.missing.length ? `${r.missing.length} file tidak tersedia` : "",
+    r.warn ? `<span class="down">${esc(r.warn)}</span>` : "",
+  ].filter(Boolean).map((t) => " · " + t).join("");
+
+  async function downloadOnly() {
+    if (running) return;
+    const c = readForm(), { from, to, clipped } = range(c);
+    if (!isFinite(from) || !isFinite(to) || to <= from) return status(`<span class="down">Rentang tanggal tidak valid.</span>`);
+    setBusy(true);
+    try {
+      const r = await BD.loadArchive(c.sym, c.itv, from, to, { download: true, onProg: progMsg("Mengunduh") });
+      status(`Data ${esc(c.sym)} ${c.itv}: ${nf(r.bars.length)} candle (${r.fetched} file baru diunduh)${tailMsg(r, clipped)}`);
+    } catch (e) {
+      status(`<span class="down">${esc(e.message || e)}</span>`);
+    } finally { setBusy(false); refreshStore(); }
+  }
+
+  async function importChosen(files) {
+    if (running || !files.length) return;
+    const c = readForm();
+    setBusy(true);
+    try {
+      status(`Mengimpor ${files.length} file…`);
+      const r = await BD.importFiles(files, { sym: c.sym, itv: c.itv });
+      setSym(r.sym); $("btItv").value = r.itv; readForm();
+      status(`Impor ${r.files} file ${esc(r.sym)} ${r.itv}: ${nf(r.bars)} candle (${nf(r.bad)} baris rusak).` + (r.warn ? ` <span class="down">${esc(r.warn)}</span>` : ""));
+    } catch (e) {
+      status(`<span class="down">${esc(e.message || e)}</span>`);
+    } finally { setBusy(false); refreshStore(); }
   }
 
   // ============================================================
@@ -419,9 +465,21 @@
       bottomLineColor: "#f6465d", bottomFillColor1: "rgba(246,70,93,.02)", bottomFillColor2: "rgba(246,70,93,.25)" });
 
     $("btForm").addEventListener("click", (e) => {
-      const d = +e.target.dataset.days; if (!d) return;
-      $("btTo").value = iso(new Date()); $("btFrom").value = iso(new Date(Date.now() - d * DAY));
+      const d = e.target.dataset.days;
+      if (d) { $("btTo").value = yesterday(); $("btFrom").value = d === "max" ? MAX_FROM : iso(todayUTC() - +d * DAY); return; }
+      const row = e.target.closest(".bt-store-row");
+      if (!row) return;
+      if (e.target.dataset.del) {
+        if (running || !confirm(`Hapus data ${row.dataset.sym} ${row.dataset.itv} dari browser?`)) return;
+        BD.db.remove(row.dataset.sym, row.dataset.itv).catch((er) => status(`<span class="down">${esc(er.message || er)}</span>`)).then(refreshStore);
+        return;
+      }
+      setSym(row.dataset.sym); $("btItv").value = row.dataset.itv;
     });
+    $("btDl").addEventListener("click", downloadOnly);
+    $("btImp").addEventListener("click", () => { if (!running) $("btImpFile").click(); });
+    $("btImpFile").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; importChosen(f); });
+    refreshStore();
     $("btRun").addEventListener("click", start);
     $("btTrades").addEventListener("click", (e) => { const r = e.target.closest("[data-k]"); if (r) focusTrade(+r.dataset.k); });
     $("btFilter").addEventListener("click", (e) => {
@@ -436,19 +494,21 @@
     });
   }
 
-  let running = false, filter = "all";
+  let filter = "all";
   const status = (html) => { $("btStatus").innerHTML = html; };
 
   async function start() {
     if (running) return;
     const c = readForm();
     if (!c.ob.on && !c.qm.on && !c.fib.on) return status(`<span class="down">Pilih minimal satu setup.</span>`);
-    const from = new Date(c.from + "T00:00:00").getTime(), to = Math.min(Date.now(), new Date(c.to + "T00:00:00").getTime() + DAY);
+    const { from, to, clipped } = range(c);
     if (!isFinite(from) || !isFinite(to) || to <= from) return status(`<span class="down">Rentang tanggal tidak valid.</span>`);
-    running = true; $("btRun").disabled = true;
+    setBusy(true);
+    let arc = null;
     try {
-      status("Mengambil data…");
-      const bars = await fetchKlines(c.sym, c.itv, from, to, (got, need, n) => status(`Mengambil data… ${got.toLocaleString("id-ID")} candle (request ${n}/${need})`));
+      status("Membaca data arsip…");
+      arc = await BD.loadArchive(c.sym, c.itv, from, to, { download: c.autoDl, onProg: progMsg("Mengunduh") });
+      const bars = arc.bars;
       if (bars.length < 50) throw new Error("Data terlalu sedikit (kurang dari 50 candle).");
       status("Menghitung…");
       await sleep(0);
@@ -457,10 +517,10 @@
       candles.setData(bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
       render();
       chart.timeScale().fitContent();
-      status(`${bars.length.toLocaleString("id-ID")} candle ${c.sym} ${c.itv} · ${fmtDT(bars[0].time)} – ${fmtDT(bars[bars.length - 1].time)}`);
+      status(`${nf(bars.length)} candle ${esc(c.sym)} ${c.itv} · ${fmtDT(bars[0].time)} – ${fmtDT(bars[bars.length - 1].time)}${tailMsg(arc, clipped)}`);
     } catch (e) {
-      status(`<span class="down">${e.message}</span>`);
-    } finally { running = false; $("btRun").disabled = false; }
+      status(`<span class="down">${esc(e.message || e)}</span>`);
+    } finally { setBusy(false); if (arc && arc.fetched) refreshStore(); }
   }
 
   const visibleTrades = () => last.trades.filter((t) => filter === "all" || t.setup === filter);
