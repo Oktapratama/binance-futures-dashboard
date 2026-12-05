@@ -12,6 +12,8 @@ window.DASH_CONFIG = {
   // Path stream gabungan. Binance memindahkan stream pasar ke /market/stream; path lama /stream
   // masih bisa tersambung tetapi TIDAK mengirim data lagi.
   WS_STREAM_PATH: "/market/stream",
+  // Arsip resmi Binance (dipakai Backtest). Lewat domain amazonaws, membalas CORS *.
+  ARCHIVE_BASE: "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision",
 
   DEFAULT_SYMBOL: "BTCUSDT",
   DEFAULT_INTERVAL: "15m",
