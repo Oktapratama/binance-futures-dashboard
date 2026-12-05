@@ -8,6 +8,7 @@
   const SEC = (B.ta && B.ta.SEC) || { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
   const DEFAULT_BASE = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision";
   const DAY = 86400000;
+  const zip = () => B.btZip || (typeof require !== "undefined" ? require("./bt-zip.js") : null);
   const base = () => {
     const C = typeof window !== "undefined" && window.DASH_CONFIG;
     return ((C && C.ARCHIVE_BASE) || DEFAULT_BASE).replace(/\/+$/, "");
@@ -138,12 +139,15 @@
       const d = await openDb(); if (!d) return undefined;
       return reqP(d.transaction("chunks").objectStore("chunks").get(key));
     },
-    // Semua chunk satu pair+TF (termasuk hasil impor imp-*).
-    async forPair(sym, itv) {
-      const out = new Map();
+    // Chunk hasil impor (imp-*) satu pair+TF; chunk arsip dibaca per key lewat get().
+    async imports(sym, itv) {
+      const out = new Map(), pre = `${sym}|${itv}|imp-`;
       const d = await openDb();
-      if (d) for (const c of await reqP(d.transaction("chunks").objectStore("chunks").getAll(pairRange(sym, itv)))) out.set(c.key, c);
-      for (const [k, c] of mem) if (c.sym === sym && c.itv === itv) out.set(k, c);
+      if (d) {
+        const r = typeof IDBKeyRange !== "undefined" ? IDBKeyRange.bound(pre, pre + "￿") : null;
+        for (const c of await reqP(d.transaction("chunks").objectStore("chunks").getAll(r))) out.set(c.key, c);
+      }
+      for (const [k, c] of mem) if (k.startsWith(pre)) out.set(k, c);
       return out;
     },
     async put(chunk) {
@@ -181,7 +185,10 @@
   };
 
   const toRows = (bars) => bars.map((b) => [b.time, b.open, b.high, b.low, b.close, b.vol]);
-  const fromRows = (rows, itv) => rows.map((r) => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], vol: r[5], closeT: (r[0] + SEC[itv]) * 1000 - 1 }));
+  // Hanya baris di [fromMs, toMs) yang diubah jadi Bar (hemat memori untuk data 1m bertahun-tahun).
+  const fromRows = (rows, itv, fromMs = -Infinity, toMs = Infinity) => rows.filter((r) => r[0] * 1000 >= fromMs && r[0] * 1000 < toMs).map((r) => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4], vol: r[5], closeT: (r[0] + SEC[itv]) * 1000 - 1 }));
+  const WARN_NODB = "Penyimpanan browser tidak tersedia (mode private?), data hanya dipakai untuk sesi ini.";
+  const noDbWarn = async () => ((await openDb()) ? "" : WARN_NODB);
   const isQuota = (e) => e && (e.name === "QuotaExceededError" || /quota/i.test(e.message || ""));
   const WARN_FULL = "Penyimpanan browser penuh, data dipakai untuk run ini saja (tidak tersimpan). Hapus data lama di daftar data tersimpan.";
 
@@ -195,19 +202,19 @@
     if (est > MAX_BARS) throw new Error(`Rentang terlalu panjang untuk ${itv} (±${est.toLocaleString("id-ID")} candle, maksimal ${MAX_BARS.toLocaleString("id-ID")}). Perpendek rentang tanggal atau pakai timeframe lebih besar.`);
     const now = Date.now();
     const plan = archivePlan(sym, itv, fromMs, toMs, now);
-    const have = await db.forPair(sym, itv);
     const chunks = [], missing = [], queue = [];
-    let warn = "", fetched = 0, done = 0;
-    for (const c of have.values()) if (/\|imp-/.test(c.key)) chunks.push(c.bars);
+    let warn = await noDbWarn(), fetched = 0, done = 0, read = 0;
+    const keep = (rows) => { const b = fromRows(rows, itv, fromMs, toMs); if (b.length) chunks.push(b); };
+    for (const c of (await db.imports(sym, itv)).values()) { keep(c.bars); read++; }
     for (const it of plan) {
-      const c = have.get(`${sym}|${itv}|${it.period}`);
-      if (c) chunks.push(c.bars);
+      const c = await db.get(`${sym}|${itv}|${it.period}`);
+      if (c) { keep(c.bars); read++; }
       else if (opt.download) queue.push(it);
       else missing.push(it.period);
     }
     let total = queue.length;
     const prevMonth = ym(monthStart(now) - 1);
-    onProg(0, total, { name: "" });
+    onProg(0, total, { name: "", warn });
 
     async function one(it) {
       const name = `${sym}-${itv}-${it.period}`;
@@ -217,17 +224,18 @@
       if (res.status === 404 || res.status === 403) {
         // bulan baru saja berganti: file bulanan bulan lalu belum terbit -> pakai file harian
         if (it.kind === "monthly" && it.period === prevMonth) {
-          const days = dailyPlanForMonth(sym, itv, it.period, fromMs, toMs, now).filter((d) => !have.has(`${sym}|${itv}|${d.period}`));
-          for (const d of have.values()) if (d.period && d.period.startsWith(it.period + "-")) chunks.push(d.bars);
-          queue.push(...days); total += days.length;
+          for (const d of dailyPlanForMonth(sym, itv, it.period, fromMs, toMs, now)) {
+            const c = await db.get(`${sym}|${itv}|${d.period}`);
+            if (c) { keep(c.bars); read++; } else { queue.push(d); total++; }
+          }
         } else missing.push(it.period);
         return;
       }
       if (!res.ok) throw new Error(`Arsip Binance tidak bisa diakses (HTTP ${res.status} untuk ${name}).`);
-      const { text } = await B.btZip.unzipFirst(await res.arrayBuffer());
+      const { text } = await zip().unzipFirst(await res.arrayBuffer());
       const rows = toRows(parseKlineCsv(text).bars);
       const chunk = { key: `${sym}|${itv}|${it.period}`, sym, itv, period: it.period, bars: rows };
-      chunks.push(rows); fetched++;
+      keep(rows); fetched++;
       try { await db.put(chunk); }
       catch (e) { warn = isQuota(e) ? WARN_FULL : `Data tidak tersimpan di browser (${e.message || e}).`; }
       onProg(++done, total, { name, warn });
@@ -235,10 +243,10 @@
     async function worker() { while (queue.length) await one(queue.shift()); }
     await Promise.all([worker(), worker(), worker()]);
 
-    const bars = mergeBars(chunks.map((r) => fromRows(r, itv)), fromMs, toMs);
+    const bars = mergeBars(chunks, fromMs, toMs);
     if (!bars.length) throw new Error(`Tidak ada data arsip untuk ${sym} ${itv} di rentang ini.`);
     missing.sort();
-    return { bars, missing, fetched, warn };
+    return { bars, missing, fetched, read, warn };
   }
 
   // ============================================================
@@ -249,12 +257,14 @@
     let key0 = null;
     for (const f of files) {
       let text, inner = "";
-      if (/\.zip$/i.test(f.name)) ({ name: inner, text } = await B.btZip.unzipFirst(await f.arrayBuffer()));
+      if (/\.zip$/i.test(f.name)) ({ name: inner, text } = await zip().unzipFirst(await f.arrayBuffer()));
       else if (/\.csv$/i.test(f.name)) text = await f.text();
       else throw new Error(`File ${f.name} bukan CSV atau ZIP.`);
       const meta = parseArchiveName(f.name) || parseArchiveName(inner);
-      const sym = meta ? meta.sym : String(fallback.sym || "").toUpperCase(), itv = meta ? meta.itv : fallback.itv;
+      // Pair boleh dari nama file arsip; timeframe harus sama dengan pilihan form.
+      const sym = meta ? meta.sym : String(fallback.sym || "").toUpperCase(), itv = fallback.itv;
       if (!sym || !SEC[itv]) throw new Error(`Pair/timeframe untuk ${f.name} tidak dikenali.`);
+      if (meta && meta.itv !== itv) throw new Error(`File ${f.name} berisi data ${meta.itv}, sedangkan TF yang dipilih ${itv}.`);
       const { bars, bad } = parseKlineCsv(text);
       if (!bars.length) throw new Error(`File ${f.name} tidak berisi candle yang valid.`);
       const tf = inferInterval(bars);
@@ -265,7 +275,7 @@
       parsed.push({ sym, itv, period: meta ? meta.period : `imp-${bars[0].time}`, bars, bad });
     }
     if (!parsed.length) throw new Error("Tidak ada file dipilih.");
-    let warn = "";
+    let warn = await noDbWarn();
     for (const p of parsed) {
       try { await db.put({ key: `${p.sym}|${p.itv}|${p.period}`, sym: p.sym, itv: p.itv, period: p.period, bars: toRows(p.bars) }); }
       catch (e) { warn = isQuota(e) ? WARN_FULL : `Data tidak tersimpan di browser (${e.message || e}).`; }
