@@ -300,6 +300,8 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .bt-form input[type=number],.bt-form input[type=date]{width:118px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit;color-scheme:dark}
 .bt-form input[type=number]{width:64px}
 .bt-form select.sm{max-width:150px}
+#btPairBtn{font-weight:700;color:var(--accent);padding:2px 8px}
+.bt-pair-pop{position:fixed;right:auto;width:300px;height:380px}
 .bt-quick{display:flex;gap:4px;justify-content:flex-end;padding:3px 0}
 .bt-quick .btn{padding:1px 6px;font-size:11px}
 .bt-actions{padding:8px 10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}

@@ -78,7 +78,10 @@
     const chk = (id, v) => `<input id="${id}" type="checkbox"${v ? " checked" : ""} />`;
     $("btForm").innerHTML = `
       <fieldset><legend>Data</legend>
-        <label class="f"><span>Pair</span><select id="btSym" class="sm"></select></label>
+        <div class="f"><span>Pair</span><span id="btPair" class="bt-pair">
+          <input id="btSym" type="hidden" value="${cfg.sym || app.getSymbol()}" />
+          <button type="button" id="btPairBtn" class="btn" title="Pilih pair"></button>
+        </span></div>
         <label class="f"><span>Timeframe</span><select id="btItv" class="sm">${ITVS.map((i) => `<option${i === (cfg.itv || app.getInterval()) ? " selected" : ""}>${i}</option>`).join("")}</select></label>
         <label class="f"><span>Dari</span><input id="btFrom" type="date" value="${cfg.from}" /></label>
         <label class="f"><span>Sampai</span><input id="btTo" type="date" value="${cfg.to}" /></label>
@@ -119,14 +122,75 @@
     return cfg;
   }
 
-  function fillPairs() {
-    const sel = $("btSym"); if (!sel) return;
-    const syms = [...app.getPairs().keys()].sort();
-    const want = sel.value || cfg.sym || app.getSymbol();
-    if (!syms.length) { sel.innerHTML = `<option>${want}</option>`; return; }
-    if (sel.options.length !== syms.length) sel.innerHTML = syms.map((s) => `<option>${s}</option>`).join("");
-    sel.value = syms.includes(want) ? want : app.getSymbol();
+  // ---------- pemilih pair dengan pencarian (gaya sama dengan pemilih pair fullscreen) ----------
+  let pop = null, pHl = 0, pShown = [];
+  const popOpen = () => pop && !pop.classList.contains("hidden");
+  function setSym(sym) {
+    $("btSym").value = sym;
+    $("btPairBtn").textContent = sym + " ▾";
   }
+  function fillPairs() {
+    const inp = $("btSym"); if (!inp) return;
+    const syms = app.getPairs();
+    let want = inp.value || cfg.sym || app.getSymbol();
+    if (syms.size && !syms.has(want)) want = app.getSymbol();
+    setSym(want);
+    if (popOpen()) renderPop();
+  }
+  function ensurePop() {
+    if (pop) return;
+    pop = document.createElement("div");
+    pop.className = "fs-pair-pop bt-pair-pop hidden";
+    pop.innerHTML = `<input id="btPairSearch" type="search" placeholder="Cari pair… (Enter = pilih teratas)" autocomplete="off" spellcheck="false" /><div id="btPairList" class="scroll"></div>`;
+    document.body.appendChild(pop);
+    const q = $("btPairSearch"), list = $("btPairList");
+    q.addEventListener("input", () => { pHl = 0; renderPop(); });
+    q.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        pHl = Math.max(0, Math.min(pShown.length - 1, pHl + (e.key === "ArrowDown" ? 1 : -1)));
+        renderPop();
+        const el = list.querySelector(".hl"); if (el) el.scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") { e.preventDefault(); if (pShown[pHl]) pickPair(pShown[pHl]); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePop(); }
+    });
+    list.addEventListener("click", (e) => { const r = e.target.closest("[data-s]"); if (r) pickPair(r.dataset.s); });
+    document.addEventListener("mousedown", (e) => { if (popOpen() && !pop.contains(e.target) && !$("btPair").contains(e.target)) closePop(); });
+    window.addEventListener("resize", () => { if (popOpen()) placePop(); });
+  }
+  function renderPop() {
+    const q = $("btPairSearch").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ""), cur = $("btSym").value;
+    const all = [...app.getPairs().values()].sort((a, b) => (b.qv || 0) - (a.qv || 0));
+    const rows = all.filter((p) => !q || p.symbol.includes(q));
+    pShown = rows.map((p) => p.symbol);
+    // daftar pair belum termuat (mis. Binance tidak terjangkau): izinkan memakai teks yang diketik
+    if (!rows.length && q) pShown = [q.endsWith("USDT") ? q : q + "USDT"];
+    pHl = Math.min(pHl, Math.max(0, pShown.length - 1));
+    $("btPairList").innerHTML = rows.length ? rows.map((p, i) =>
+      `<div class="fs-pair-row${p.symbol === cur ? " sel" : ""}${i === pHl ? " hl" : ""}" data-s="${p.symbol}">` +
+      `<span>${p.symbol.replace(/USDT$/, "")}<span class="muted">/USDT</span></span>` +
+      `<span class="r">${fmtP(p.price)}</span><span class="r ${app.cls(p.change)}">${app.fmtPct(p.change)}</span></div>`).join("")
+      : pShown.length ? `<div class="fs-pair-row hl" data-s="${pShown[0]}"><span>Pakai ${pShown[0]}</span><span></span><span></span></div>`
+      : `<div class="empty">Tidak ada pair</div>`;
+  }
+  function placePop() {
+    const r = $("btPairBtn").getBoundingClientRect();
+    pop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - pop.offsetWidth - 4)) + "px";
+    pop.style.top = Math.min(r.bottom + 6, window.innerHeight - pop.offsetHeight - 4) + "px";
+  }
+  function openPop() {
+    ensurePop();
+    pop.classList.remove("hidden");
+    $("btPairSearch").value = ""; pHl = 0; renderPop(); placePop();
+    $("btPairSearch").focus();
+  }
+  function closePop() { if (!pop) return; pop.classList.add("hidden"); if (document.activeElement === $("btPairSearch")) $("btPairSearch").blur(); }
+  function pickPair(sym) { closePop(); if (sym) setSym(sym); }
+  function bindPairPicker() {
+    $("btPairBtn").addEventListener("click", (e) => { e.stopPropagation(); popOpen() ? closePop() : openPop(); });
+    fillPairs();
+  }
+
 
   // ============================================================
   //  Data historis: /fapi/v1/klines dengan paginasi
@@ -346,6 +410,7 @@
     if (inited) return;
     inited = true;
     renderForm();
+    bindPairPicker();
     chart = LightweightCharts.createChart($("btChart"), chartOpts());
     candles = chart.addCandlestickSeries({ upColor: "#0ecb81", downColor: "#f6465d", borderVisible: false, wickUpColor: "#0ecb81", wickDownColor: "#f6465d" });
     eqChart = LightweightCharts.createChart($("btEq"), { ...chartOpts(), localization: { priceFormatter: (v) => v.toFixed(1) + "R", timeFormatter: fmtDT } });
