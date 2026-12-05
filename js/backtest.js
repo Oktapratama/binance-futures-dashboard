@@ -15,6 +15,7 @@
   const ITVS = ["1m", "5m", "15m", "1h", "4h", "1d"];
   const DAY = 86400000;
   const FIB_LEVELS = ["0.5", "0.618", "0.65", "0.786"];
+  const SETUPS = ["OB", "QM", "FIB", "BOS", "SWP", "FVG"]; // urutan filter, ringkasan, dan label kombinasi
   const app = B.app;
   const fmtP = (p) => app.fmtPrice(p);
 
@@ -62,6 +63,9 @@
     ob: { on: true, pivot: ind ? ind.ob.pivot : 5 },
     qm: { on: true, pivot: ind ? ind.qm.pivot : 5 },
     fib: { on: true, pivot: ind ? ind.fib.pivot : 10, level: "0.618", tp: "rr" },
+    bos: { on: false, pivot: 5, kinds: "all" },
+    swp: { on: false, pivot: 5, eqTol: 0.1 },
+    fvg: { on: false, minGap: 0.2, entry: "mid" },
     side: "all", rr: 2, slAtr: 0.1, expiry: 50, fee: 0.04, oneAtATime: false,
   };
   function loadCfg() {
@@ -79,6 +83,7 @@
   function renderForm() {
     const num = (id, v, min, max, step) => `<input id="${id}" type="number" value="${v}" min="${min}" max="${max}" step="${step || 1}" />`;
     const chk = (id, v) => `<input id="${id}" type="checkbox"${v ? " checked" : ""} />`;
+    const opts = (list, v) => list.map(([val, txt]) => `<option value="${val}"${val === v ? " selected" : ""}>${txt}</option>`).join("");
     $("btForm").innerHTML = `
       <fieldset><legend>Data</legend>
         <div class="f"><span>Pair</span><span id="btPair" class="bt-pair">
@@ -108,6 +113,15 @@
         <label class="f sub"><span>Panjang pivot</span>${num("btFibPiv", cfg.fib.pivot, 3, 50)}</label>
         <label class="f sub"><span>Level entry</span><select id="btFibLvl" class="sm">${FIB_LEVELS.map((l) => `<option${l === cfg.fib.level ? " selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="f sub"><span>Target</span><select id="btFibTp" class="sm"><option value="rr"${cfg.fib.tp === "rr" ? " selected" : ""}>Risk:Reward</option><option value="swing"${cfg.fib.tp === "swing" ? " selected" : ""}>Level 0 (ujung swing)</option></select></label>
+        <label class="f"><span>${chk("btBosOn", cfg.bos.on)} BOS/CHoCH retest</span></label>
+        <label class="f sub"><span>Panjang pivot</span>${num("btBosPiv", cfg.bos.pivot, 2, 20)}</label>
+        <label class="f sub"><span>Jenis</span><select id="btBosKind" class="sm">${opts([["all", "BOS &amp; CHoCH"], ["bos", "BOS saja"], ["choch", "CHoCH saja"]], cfg.bos.kinds)}</select></label>
+        <label class="f"><span>${chk("btSwpOn", cfg.swp.on)} Liquidity sweep</span></label>
+        <label class="f sub"><span>Panjang pivot</span>${num("btSwpPiv", cfg.swp.pivot, 2, 20)}</label>
+        <label class="f sub" title="Dua swing high/low dianggap sama bila selisihnya ≤ nilai ini × ATR"><span>Toleransi equal (× ATR)</span>${num("btSwpTol", cfg.swp.eqTol, 0, 1, 0.05)}</label>
+        <label class="f"><span>${chk("btFvgOn", cfg.fvg.on)} Fair Value Gap</span></label>
+        <label class="f sub"><span>Gap minimal (× ATR)</span>${num("btFvgMin", cfg.fvg.minGap, 0, 3, 0.05)}</label>
+        <label class="f sub"><span>Entry</span><select id="btFvgEntry" class="sm">${opts([["mid", "Tengah gap (50%)"], ["edge", "Tepi gap"]], cfg.fvg.entry)}</select></label>
       </fieldset>
       <fieldset><legend>Eksekusi</legend>
         <label class="f"><span>Arah</span><select id="btSide" class="sm"><option value="all">Long &amp; Short</option><option value="long">Long saja</option><option value="short">Short saja</option></select></label>
@@ -127,6 +141,9 @@
       ob: { on: $("btObOn").checked, pivot: Math.round(n("btObPiv", 5)) },
       qm: { on: $("btQmOn").checked, pivot: Math.round(n("btQmPiv", 5)) },
       fib: { on: $("btFibOn").checked, pivot: Math.round(n("btFibPiv", 10)), level: $("btFibLvl").value, tp: $("btFibTp").value },
+      bos: { on: $("btBosOn").checked, pivot: Math.round(n("btBosPiv", 5)), kinds: $("btBosKind").value },
+      swp: { on: $("btSwpOn").checked, pivot: Math.round(n("btSwpPiv", 5)), eqTol: n("btSwpTol", 0.1) },
+      fvg: { on: $("btFvgOn").checked, minGap: n("btFvgMin", 0.2), entry: $("btFvgEntry").value },
       side: $("btSide").value, rr: n("btRR", 2), slAtr: n("btSlAtr", 0.1), expiry: Math.round(n("btExp", 50)),
       fee: n("btFee", 0.04), oneAtATime: $("btOne").checked, autoDl: $("btAutoDl").checked,
     };
@@ -337,6 +354,10 @@
         });
       }
     }
+    const S = B.btSmc;
+    if (c.bos.on) out.push(...S.bosRetest(bars, atr, B.structure.analyze(bars, c.bos.pivot).events, { pivot: c.bos.pivot, kinds: c.bos.kinds, slAtr: c.slAtr }));
+    if (c.swp.on) out.push(...S.sweeps(bars, atr, TA.pivots(bars, c.swp.pivot), { pivot: c.swp.pivot, eqTol: c.swp.eqTol, slAtr: c.slAtr }));
+    if (c.fvg.on) out.push(...S.fvgs(bars, atr, { minGap: c.fvg.minGap, entry: c.fvg.entry, slAtr: c.slAtr }));
     return out.filter((s) => s.avail < bars.length && (c.side === "all" || (c.side === "long" ? s.dir === 1 : s.dir === -1)));
   }
 
@@ -536,7 +557,7 @@
   async function start() {
     if (running) return;
     const c = readForm();
-    if (!c.ob.on && !c.qm.on && !c.fib.on) return status(`<span class="down">Pilih minimal satu setup.</span>`);
+    if (![c.ob, c.qm, c.fib, c.bos, c.swp, c.fvg].some((x) => x.on)) return status(`<span class="down">Pilih minimal satu setup.</span>`);
     const { from, to, clipped } = range(c);
     if (!isFinite(from) || !isFinite(to) || to <= from) return status(`<span class="down">Rentang tanggal tidak valid.</span>`);
     setBusy(true);
@@ -581,7 +602,7 @@
       `<div class="bt-break">
         <div><span class="muted">Long</span> ${by((t) => t.dir === 1)}</div>
         <div><span class="muted">Short</span> ${by((t) => t.dir === -1)}</div>
-        ${["OB", "QM", "FIB"].filter((s) => filter === "all" && list.some((t) => t.setup === s)).map((s) => `<div><span class="muted">${s}</span> ${by((t) => t.setup === s)}</div>`).join("")}
+        ${SETUPS.filter((s) => filter === "all" && list.some((t) => t.setup === s)).map((s) => `<div><span class="muted">${s}</span> ${by((t) => t.setup === s)}</div>`).join("")}
         <div class="muted" title="Setup terdeteksi yang tidak menjadi trade">${k.setups} setup · ${k.expired} kedaluwarsa · ${k.missed} lolos tanpa entry · ${k.invalid} batal${k.skippedBusy ? ` · ${k.skippedBusy} dilewati (posisi masih terbuka)` : ""}</div>
       </div>`;
 
