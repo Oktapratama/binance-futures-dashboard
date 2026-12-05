@@ -45,3 +45,14 @@ test("BOS retest: entry di level yang ditembus, SL di ujung leg, filter jenis", 
   assert.equal(bosRetest(bars, ATR1(25), ev, { pivot: 3, kinds: "choch", slAtr: 0.1 }).length, 0);
   assert.equal(bosRetest(bars, ATR1(25), [{ i: 11, dir: 1, kind: "BOS", swingI: 10 }], { pivot: 3, kinds: "all", slAtr: 0 })[0].avail, 14);
 });
+test("tiga equal high: satu candle sweep hanya jadi satu setup", () => {
+  // pivot H di 1, 3, 5 (10, 10.05, 10.02); candle 8 wick 10.4 close 9.7 menyapu semua pasangan
+  const bars = [];
+  for (let i = 0; i < 10; i++) bars.push(K(9.5, 9.8, 9.2, 9.6));
+  bars[1] = K(9.5, 10, 9.2, 9.6); bars[3] = K(9.5, 10.05, 9.2, 9.6); bars[5] = K(9.5, 10.02, 9.2, 9.6);
+  bars[8] = K(9.6, 10.4, 9.4, 9.7);
+  const piv = [{ i: 1, type: "H", price: 10 }, { i: 3, type: "H", price: 10.05 }, { i: 5, type: "H", price: 10.02 }];
+  const s = sweeps(bars, ATR1(10), piv, { pivot: 2, eqTol: 0.1, slAtr: 0 });
+  assert.equal(s.length, 1);
+  assert.equal(s[0].avail, 9);
+});

@@ -26,7 +26,7 @@
   }
 
   function sweeps(bars, atr, pivots, o) {
-    const out = [];
+    const out = [], fired = new Set(); // satu candle sweep = satu setup, walau menyapu beberapa pasangan equal sekaligus
     for (const type of ["H", "L"]) {
       const ps = pivots.filter((p) => p.type === type);
       const dir = type === "H" ? -1 : 1; // sweep equal high -> short, equal low -> long
@@ -40,6 +40,8 @@
           const pierce = type === "H" ? bx.high > L : bx.low < L;
           const back = type === "H" ? bx.close < L : bx.close > L;
           if (x >= active && pierce && back) {
+            if (fired.has(type + x)) break;
+            fired.add(type + x);
             const avail = x + 1, ext = type === "H" ? bx.high : bx.low;
             out.push({ setup: "SWP", dir, avail, refI: p1.i, entry: bx.close, sl: ext - dir * buf(atr, avail, o.slAtr), inv: ext, tp: null,
               note: type === "H" ? "Sweep EQH" : "Sweep EQL" });
