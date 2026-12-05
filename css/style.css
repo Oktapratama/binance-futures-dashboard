@@ -328,7 +328,15 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .bt-chart .chart-wrap{flex:1}
 .bt-eq{height:110px;border-top:1px solid var(--line);position:relative}
 .bt-eq-label{position:relative;left:0;top:0;padding:2px 8px;background:none}
-.bt-row{display:grid;grid-template-columns:34px 46px 50px 1.2fr 1fr 1fr 1fr 1.2fr 54px 70px;gap:6px}
+.bt-row{display:grid;grid-template-columns:34px 96px 50px 1.2fr 1fr 1fr 1fr 1.2fr 54px 70px;gap:6px}
+.bt-row > span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-note{font-size:10px;margin-top:2px}
+.bt-combo{flex-basis:100%;max-height:110px;overflow:auto;font-size:11px;border-top:1px solid var(--line);padding-top:4px}
+.bt-combo-row{display:grid;grid-template-columns:minmax(120px,1.6fr) repeat(4,minmax(56px,1fr));gap:8px;padding:1px 4px;border-radius:3px;cursor:pointer}
+.bt-combo-row:hover{background:var(--panel2)}
+.bt-combo-row.on{background:#2a2410}
+.bt-combo-row.head{position:sticky;top:0;background:var(--panel);color:var(--muted);cursor:default}
+.bt-combo-row > span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #btHead [data-sort]{cursor:pointer;user-select:none;white-space:nowrap}
 #btHead [data-sort]:hover{color:var(--text)}
 #btHead .sorted{color:var(--accent)}

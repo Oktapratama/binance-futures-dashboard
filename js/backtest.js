@@ -66,6 +66,7 @@
     bos: { on: false, pivot: 5, kinds: "all" },
     swp: { on: false, pivot: 5, eqTol: 0.1 },
     fvg: { on: false, minGap: 0.2, entry: "mid" },
+    combo: { mode: "single", minN: 2, window: 10, tol: 0.5 },
     side: "all", rr: 2, slAtr: 0.1, expiry: 50, fee: 0.04, oneAtATime: false,
   };
   function loadCfg() {
@@ -123,6 +124,13 @@
         <label class="f sub"><span>Gap minimal (× ATR)</span>${num("btFvgMin", cfg.fvg.minGap, 0, 3, 0.05)}</label>
         <label class="f sub"><span>Entry</span><select id="btFvgEntry" class="sm">${opts([["mid", "Tengah gap (50%)"], ["edge", "Tepi gap"]], cfg.fvg.entry)}</select></label>
       </fieldset>
+      <fieldset><legend>Kombinasi</legend>
+        <label class="f"><span>Mode</span><select id="btComboMode" class="sm">${opts([["single", "Tunggal saja"], ["combo", "Kombinasi saja"], ["both", "Tunggal + kombinasi"]], cfg.combo.mode)}</select></label>
+        <label class="f"><span>Minimal setup</span>${num("btComboMin", cfg.combo.minN, 2, 6)}</label>
+        <label class="f" title="Setup-setup harus muncul dalam rentang candle ini"><span>Jendela waktu (candle)</span>${num("btComboWin", cfg.combo.window, 1, 200)}</label>
+        <label class="f" title="Selisih harga entry maksimal antar setup"><span>Toleransi entry (× ATR)</span>${num("btComboTol", cfg.combo.tol, 0, 3, 0.05)}</label>
+        <div class="bt-note muted">Kombinasi dibentuk dari setup yang dicentang di atas.</div>
+      </fieldset>
       <fieldset><legend>Eksekusi</legend>
         <label class="f"><span>Arah</span><select id="btSide" class="sm"><option value="all">Long &amp; Short</option><option value="long">Long saja</option><option value="short">Short saja</option></select></label>
         <label class="f"><span>Risk:Reward (TP)</span>${num("btRR", cfg.rr, 0.5, 10, 0.1)}</label>
@@ -144,6 +152,7 @@
       bos: { on: $("btBosOn").checked, pivot: Math.round(n("btBosPiv", 5)), kinds: $("btBosKind").value },
       swp: { on: $("btSwpOn").checked, pivot: Math.round(n("btSwpPiv", 5)), eqTol: n("btSwpTol", 0.1) },
       fvg: { on: $("btFvgOn").checked, minGap: n("btFvgMin", 0.2), entry: $("btFvgEntry").value },
+      combo: { mode: $("btComboMode").value, minN: Math.max(2, Math.min(6, Math.round(n("btComboMin", 2)))), window: Math.max(0, Math.round(n("btComboWin", 10))), tol: Math.max(0, n("btComboTol", 0.5)) },
       side: $("btSide").value, rr: n("btRR", 2), slAtr: n("btSlAtr", 0.1), expiry: Math.round(n("btExp", 50)),
       fee: n("btFee", 0.04), oneAtATime: $("btOne").checked, autoDl: $("btAutoDl").checked,
     };
@@ -401,15 +410,17 @@
     const gross = ((exit - fill) * s.dir) / risk;
     const feeR = ((c.fee / 100) * (fill + exit)) / risk;
     return {
-      status: "trade", setup: s.setup, note: s.note, dir: s.dir, fi, fill, sl: s.sl, tp, xi, exit, res, refI: s.refI,
+      status: "trade", setup: s.setup, members: s.members, note: s.note, dir: s.dir, fi, fill, sl: s.sl, tp, xi, exit, res, refI: s.refI,
       r: gross - feeR, pct: ((exit - fill) / fill) * 100 * s.dir,
     };
   }
 
   function run(bars, c) {
     const atr = TA.atr(bars, 14);
-    const setups = buildSetups(bars, c, atr);
-    const counts = { setups: setups.length, missed: 0, invalid: 0, expired: 0, skip: 0, skippedBusy: 0 };
+    const singles = buildSetups(bars, c, atr), mode = c.combo.mode;
+    const combos = mode === "single" ? [] : B.btCombo.combineSetups(singles, atr, c.combo, SETUPS);
+    const setups = mode === "combo" ? combos : mode === "both" ? singles.concat(combos) : singles;
+    const counts = { setups: setups.length, combos: combos.length, missed: 0, invalid: 0, expired: 0, skip: 0, skippedBusy: 0 };
     let trades = [];
     for (const s of setups) {
       const r = simulate(bars, s, c);
@@ -520,10 +531,11 @@
     window.addEventListener("resize", () => setListH(savedH(), false));
     setListH(savedH(), false);
     $("btTrades").addEventListener("click", (e) => { const r = e.target.closest("[data-k]"); if (r) focusTrade(+r.dataset.k); });
-    $("btFilter").addEventListener("click", (e) => {
-      const f = e.target.dataset.f; if (!f) return;
-      $("btFilter").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.target));
-      filter = f; if (last) render();
+    $("btFilter").addEventListener("click", (e) => { const f = e.target.dataset.f; if (f) { setFilter(f); if (last) render(); } });
+    $("btSum").addEventListener("click", (e) => {
+      const r = e.target.closest("[data-combo]"); if (!r || !last) return;
+      setFilter(filter === r.dataset.combo ? "all" : r.dataset.combo); // klik lagi = kembali ke Semua
+      render();
     });
     B.on("tz", () => {
       const o = { timeScale: { tickMarkFormatter: (t, ty) => tick(t, ty) }, localization: { timeFormatter: (t) => fmtDT(t) } };
@@ -533,6 +545,12 @@
   }
 
   let filter = "all";
+  const FILTERS = ["all", ...SETUPS, "COMBO"]; // kode tombol #btFilter
+  // Label kombinasi tidak punya tombol: semua tombol dilepas.
+  function setFilter(f) {
+    filter = f;
+    $("btFilter").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.f === f));
+  }
 
   // Tinggi tabel trade bisa diseret (handle di atas tabel), disimpan di bft_bt_list_h; dibatasi 120..(tinggi jendela − 260) px,
   // dan chart + kurva ekuitas tetap kebagian minimal 220 px.
@@ -571,17 +589,19 @@
       await sleep(0);
       const res = run(bars, c);
       last = { bars, cfg: c, ...res }; selK = -1;
+      if (!FILTERS.includes(filter)) setFilter("all"); // filter label kombinasi dari hasil sebelumnya
       candles.setData(bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
       render();
       setListH(+B.store.get("bt_list_h", LIST_H) || LIST_H, false); // ringkasan bisa lebih tinggi setelah ada hasil
       chart.timeScale().fitContent();
-      status(`${nf(bars.length)} candle ${esc(c.sym)} ${c.itv} · ${fmtDT(bars[0].time)} – ${fmtDT(bars[bars.length - 1].time)}${tailMsg(arc, clipped)}`);
+      status(`${nf(bars.length)} candle ${esc(c.sym)} ${c.itv} · ${fmtDT(bars[0].time)} – ${fmtDT(bars[bars.length - 1].time)}${c.combo.mode !== "single" ? ` · ${nf(res.counts.combos)} kombinasi ditemukan` : ""}${tailMsg(arc, clipped)}`);
     } catch (e) {
       status(`<span class="down">${esc(e.message || e)}</span>`);
     } finally { setBusy(false); if (arc && arc.fetched) refreshStore(); }
   }
 
-  const visibleTrades = () => last.trades.filter((t) => filter === "all" || t.setup === filter);
+  // filter: "all", kode setup tunggal, "COMBO" (semua trade kombinasi), atau label kombinasi (klik baris "Hasil per kombinasi")
+  const visibleTrades = () => last.trades.filter((t) => filter === "all" || (filter === "COMBO" ? !!t.members : t.setup === filter));
 
   function render() {
     const list = visibleTrades(), st = stats(list), c = last.cfg;
@@ -603,8 +623,8 @@
         <div><span class="muted">Long</span> ${by((t) => t.dir === 1)}</div>
         <div><span class="muted">Short</span> ${by((t) => t.dir === -1)}</div>
         ${SETUPS.filter((s) => filter === "all" && list.some((t) => t.setup === s)).map((s) => `<div><span class="muted">${s}</span> ${by((t) => t.setup === s)}</div>`).join("")}
-        <div class="muted" title="Setup terdeteksi yang tidak menjadi trade">${k.setups} setup · ${k.expired} kedaluwarsa · ${k.missed} lolos tanpa entry · ${k.invalid} batal${k.skippedBusy ? ` · ${k.skippedBusy} dilewati (posisi masih terbuka)` : ""}</div>
-      </div>`;
+        <div class="muted" title="Setup terdeteksi yang tidak menjadi trade">${k.setups} setup${c.combo.mode !== "single" ? ` (${k.combos} kombinasi)` : ""} · ${k.expired} kedaluwarsa · ${k.missed} lolos tanpa entry · ${k.invalid} batal${k.skippedBusy ? ` · ${k.skippedBusy} dilewati (posisi masih terbuka)` : ""}</div>
+      </div>${comboTable()}`;
 
     // marker entry & exit
     const bars = last.bars, mk = [];
@@ -626,6 +646,20 @@
     eqChart.timeScale().fitContent();
     clearLines();
     renderTable();
+  }
+
+  // Hasil per kombinasi: satu baris per label yang muncul, urut Total R turun; klik baris = filter tabel trade ke label itu.
+  function comboTable() {
+    const groups = new Map();
+    for (const t of last.trades) if (t.members) { if (!groups.has(t.setup)) groups.set(t.setup, []); groups.get(t.setup).push(t); }
+    if (!groups.size) return "";
+    const f = (v, d = 2) => (isFinite(v) ? v.toFixed(d) : "-");
+    const sg = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+    const rows = [...groups].map(([label, list]) => ({ label, st: stats(list) })).sort((a, b) => b.st.total - a.st.total || a.label.localeCompare(b.label));
+    return `<div class="bt-combo"><div class="bt-combo-row head"><span>Hasil per kombinasi</span><span class="r">Trade</span><span class="r">Winrate</span><span class="r">Total R</span><span class="r">Rata-rata R</span></div>` +
+      rows.map(({ label, st }) => `<div class="bt-combo-row${filter === label ? " on" : ""}" data-combo="${label}" title="Klik untuk menampilkan trade ${label} saja"><span>${label}</span>` +
+        `<span class="r">${st.n}${st.open ? `<span class="muted">+${st.open}</span>` : ""}</span><span class="r">${f(st.wr, 1)}%</span>` +
+        `<span class="r ${sg(st.total)}">${f(st.total)}</span><span class="r ${sg(st.avg)}">${f(st.avg)}</span></div>`).join("") + `</div>`;
   }
 
   // ---------- urutan tabel (klik judul kolom), disimpan di bft_bt_sort ----------
@@ -664,7 +698,7 @@
     $("btTrades").innerHTML = list.length ? list.map((t, i) => {
       const idx = last.trades.indexOf(t);
       const res = t.res === "OPEN" ? `<span class="muted">terbuka</span>` : `<span class="${t.r > 0 ? "up" : "down"}">${t.res}</span>`;
-      return `<div class="bt-row${idx === selK ? " sel" : ""}" data-k="${idx}"><span class="muted">${i + 1}</span><span title="${t.note}">${t.setup}</span>` +
+      return `<div class="bt-row${idx === selK ? " sel" : ""}" data-k="${idx}"><span class="muted">${i + 1}</span><span title="${t.members ? `${t.setup} — ${t.note}` : t.note}">${t.setup}</span>` +
         `<span class="${t.dir === 1 ? "up" : "down"}">${t.dir === 1 ? "Long" : "Short"}</span>` +
         `<span>${fmtDT(bars[t.fi].time)}</span><span class="r">${fmtP(t.fill)}</span><span class="r">${fmtP(t.sl)}</span><span class="r">${fmtP(t.tp)}</span>` +
         `<span>${t.xi >= 0 ? fmtDT(bars[t.xi].time) : "-"}</span><span>${res}</span>` +
