@@ -1,4 +1,4 @@
-/* Binance USDⓈ-M Futures terminal — data publik, tanpa API key. */
+/* Berdvills Terminal (Binance USDⓈ-M Futures) — data publik, tanpa API key. */
 (() => {
   "use strict";
   const C = window.DASH_CONFIG;
@@ -231,7 +231,7 @@
     $("hHigh").textContent = fmtPrice(p.high);
     $("hLow").textContent = fmtPrice(p.low);
     $("hVol").textContent = fmtBig(p.qv);
-    document.title = `${fmtPrice(p.price)} ${state.symbol} | Futures Terminal`;
+    document.title = `${fmtPrice(p.price)} ${state.symbol} | Berdvills Terminal`;
   }
 
   async function loadOI() {

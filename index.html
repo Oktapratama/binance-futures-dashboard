@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Binance Futures Terminal</title>
+  <title>Berdvills Terminal</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <div id="banner" class="banner hidden"></div>
 
   <header class="topbar">
-    <div class="brand">FUTURES<span>TERMINAL</span></div>
+    <div class="brand">BERDVILLS<span>TERMINAL</span></div>
     <div id="modeSw" class="mode-sw" title="Pindah tampilan">
       <button data-mode="trade" class="on">Trading</button><button data-mode="bt">Backtest</button>
     </div>
@@ -135,20 +135,21 @@
         </div>
       </div>
 
-      <div id="bAlerts" class="tab-body">
+      <div id="bAlerts" class="tab-body" data-bbody="alerts">
         <div class="table-head hist-row"><span>Waktu</span><span>Pair</span><span>TF</span><span>Alert</span><span>Detail</span></div>
         <div id="alertHistory" class="scroll"><div class="empty">Belum ada alert.</div></div>
       </div>
 
-      <div id="bWhale" class="tab-body hidden">
+      <div id="bWhale" class="tab-body hidden" data-bbody="whale">
         <div class="table-head wlog-row"><span>Waktu</span><span>Pair</span><span>Notifikasi</span><span class="r">Harga</span><span class="r">Nilai</span><span>Detail</span></div>
         <div id="whaleLog" class="scroll"><div class="empty">Belum ada notifikasi whale.</div></div>
       </div>
 
-      <div id="bLiq" class="tab-body hidden">
+      <div id="bLiq" class="tab-body hidden" data-bbody="liq">
         <div class="table-head liq-row"><span>Waktu</span><span>Pair</span><span>Posisi</span><span class="r">Harga</span><span class="r">Nilai (USDT)</span></div>
         <div id="liqList" class="scroll"><div class="empty">Menunggu likuidasi…</div></div>
       </div>
+
     </section>
 
     <section id="whalePanel" class="panel whale hidden">
@@ -217,6 +218,7 @@
   <script src="js/indicators/fibonacci.js"></script>
   <script src="js/analysis.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/klines.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/overlay.js"></script>
   <script src="js/studies.js"></script>

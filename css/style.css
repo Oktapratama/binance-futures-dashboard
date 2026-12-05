@@ -163,6 +163,12 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .btabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
 .btab-tools{margin-left:auto;display:flex;align-items:center;gap:10px}
 .small-note{font-size:10px}
+/* minimize panel bawah: hanya baris tab yang tersisa, chart mengisi sisanya */
+.bottom-min-btn{flex:none;margin-left:4px}
+.grid.bottom-min{grid-template-rows:minmax(0,1fr) auto}
+.grid.bottom-min .liq > .tab-body,.grid.bottom-min .liq .btab-tools{display:none!important}
+.grid.bottom-min .liq .panel-head{border-bottom:0}
+.grid.bottom-min .bottom-min-btn{margin-left:auto}
 .hist-row{display:grid;grid-template-columns:70px 100px 36px minmax(0,1.4fr) minmax(0,1fr);gap:8px;align-items:center}
 #alertHistory .hist-row{padding:3px 10px;border-bottom:1px solid #1b212b;border-left:2px solid transparent}
 #alertHistory .hist-row[data-s]{cursor:pointer}
@@ -266,6 +272,8 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
   .grid.left-min .left-strip .v{writing-mode:horizontal-tb}
   .whale{height:640px}
   .chart{height:560px}.liq{height:320px}.pairs{height:420px}
+  .grid.bottom-min{grid-template-rows:auto}
+  .grid.bottom-min .liq{height:auto}
 }
 
 /* ---------- mode switch Trading | Backtest ---------- */

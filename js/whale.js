@@ -239,7 +239,7 @@
   let wlog = B.store.get("whale_log", []);
   if (!Array.isArray(wlog)) wlog = [];
   let wUnread = 0;
-  const wlogVisible = () => !$("bWhale").classList.contains("hidden") && !document.hidden;
+  const wlogVisible = () => !$("bWhale").classList.contains("hidden") && !document.hidden && !(B.layout && B.layout.isBottomMin());
   const escH = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
   function notify(a, entry) {
     if (!B.alerts) return;
@@ -269,6 +269,7 @@
   B.on("tz", () => { renderWlog(); dirty = true; renderAll(); renderTop(); });
   B.on("btab", (t) => { if (t === "whale") wUnread = 0; renderWlog(); });
   document.addEventListener("visibilitychange", () => { if (wlogVisible()) { wUnread = 0; renderWlog(); } });
+  B.on("bottom-min", () => { if (wlogVisible()) { wUnread = 0; renderWlog(); } });
   $("whaleLog").addEventListener("click", (e) => { const r = e.target.closest("[data-s]"); if (r) app.open(r.dataset.s); });
   $("wLogClear").addEventListener("click", () => {
     if (wlog.length && confirm("Hapus semua notifikasi whale?")) { wlog = []; B.store.set("whale_log", wlog); wUnread = 0; renderWlog(); }

@@ -44,14 +44,10 @@
 
   // ---------- data ----------
   async function fetchKlines(sym, tf) {
-    const res = await fetch(`${app.REST}/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=${LIMIT}`);
-    if (res.status === 429 || res.status === 418) {
-      const e = new Error("rate limit"); e.rate = true; e.wait = +res.headers.get("Retry-After") || 60; throw e;
-    }
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const used = +res.headers.get("X-MBX-USED-WEIGHT-1M"); // hanya terbaca bila header diekspos CORS
+    const bars = await B.klines.fetch(sym, tf, LIMIT);
+    const used = B.klines.lastUsedWeight; // hanya terbaca bila header diekspos CORS
     if (used > 1800) { status(`Bobot API tinggi (${used}/2400), jeda 15 dtk…`); await sleep(15000); }
-    return (await res.json()).map(app.toBar);
+    return bars;
   }
   function computeCell(bars) {
     const a = B.analysis.run(bars, B.settings.get(), { fib: false });
@@ -72,7 +68,8 @@
 
   async function scan() {
     const now = Date.now();
-    if (now < st.blockedUntil) { status(`Rate limit Binance — coba lagi dalam ${Math.ceil((st.blockedUntil - now) / 1000)} dtk.`); return; }
+    const until = Math.max(st.blockedUntil, B.klines.blockedUntil); // blokir juga bila backtest kena rate limit
+    if (now < until) { status(`Rate limit Binance — coba lagi dalam ${Math.ceil((until - now) / 1000)} dtk.`); return; }
     const id = ++st.scanId;
     const syms = [...app.getPairs().values()].sort((a, b) => (b.qv || 0) - (a.qv || 0)).slice(0, st.top).map((p) => p.symbol);
     if (!syms.length) { status("Daftar pair belum dimuat."); return; }

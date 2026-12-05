@@ -3,3 +3,4 @@ node_modules/
 Thumbs.db
 .vscode/
 *.log
+.claude/settings.local.json
