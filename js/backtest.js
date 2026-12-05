@@ -45,6 +45,7 @@
     const tag = (e.target && e.target.tagName) || "";
     if (/INPUT|SELECT|TEXTAREA/.test(tag)) return;
     e.stopPropagation();
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.ctrlKey && !e.metaKey && !e.altKey && stepTrade(e.key === "ArrowDown" ? 1 : -1)) e.preventDefault();
   }, true);
 
   // ============================================================
@@ -481,6 +482,22 @@
     $("btImpFile").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; importChosen(f); });
     refreshStore();
     $("btRun").addEventListener("click", start);
+    $("btHead").addEventListener("click", (e) => { const h = e.target.closest("[data-sort]"); if (h) sortBy(h.dataset.sort); });
+    renderSortHead();
+    $("btSideMin").addEventListener("click", () => setSideMin(true));
+    $("btSideStrip").addEventListener("click", () => setSideMin(false));
+    setSideMin(B.store.get("bt_side_min", false) === true);
+    const rz = $("btResize");
+    rz.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); rz.setPointerCapture(e.pointerId); rz.classList.add("drag");
+      const move = (ev) => setListH(view.getBoundingClientRect().bottom - ev.clientY - 4);
+      const up = () => { rz.classList.remove("drag"); rz.removeEventListener("pointermove", move); rz.removeEventListener("pointerup", up); rz.removeEventListener("pointercancel", up); };
+      rz.addEventListener("pointermove", move); rz.addEventListener("pointerup", up); rz.addEventListener("pointercancel", up);
+    });
+    rz.addEventListener("dblclick", () => setListH(LIST_H));
+    const savedH = () => +B.store.get("bt_list_h", LIST_H) || LIST_H;
+    window.addEventListener("resize", () => setListH(savedH(), false));
+    setListH(savedH(), false);
     $("btTrades").addEventListener("click", (e) => { const r = e.target.closest("[data-k]"); if (r) focusTrade(+r.dataset.k); });
     $("btFilter").addEventListener("click", (e) => {
       const f = e.target.dataset.f; if (!f) return;
@@ -495,6 +512,25 @@
   }
 
   let filter = "all";
+
+  // Tinggi tabel trade bisa diseret (handle di atas tabel), disimpan di bft_bt_list_h; dibatasi 120..(tinggi jendela − 260) px,
+  // dan chart + kurva ekuitas tetap kebagian minimal 220 px.
+  const LIST_H = 230, CHART_MIN = 220;
+  function setListH(px, save = true) {
+    let max = window.innerHeight - 260;
+    const sum = view.querySelector(".bt-sum");
+    if (view.clientHeight && sum) max = Math.min(max, view.clientHeight - sum.offsetHeight - 4 - 5 - CHART_MIN - 8);
+    const h = Math.round(Math.max(120, Math.min(max, px)));
+    view.style.setProperty("--bt-list-h", h + "px");
+    if (save) B.store.set("bt_list_h", h);
+  }
+
+  // Panel setup bisa diciutkan jadi strip (« / »), keadaan disimpan di bft_bt_side_min.
+  function setSideMin(min) {
+    view.classList.toggle("bt-side-min", min);
+    if (min) closePop();
+    B.store.set("bt_side_min", min);
+  }
   const status = (html) => { $("btStatus").innerHTML = html; };
 
   async function start() {
@@ -513,9 +549,10 @@
       status("Menghitung…");
       await sleep(0);
       const res = run(bars, c);
-      last = { bars, cfg: c, ...res };
+      last = { bars, cfg: c, ...res }; selK = -1;
       candles.setData(bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
       render();
+      setListH(+B.store.get("bt_list_h", LIST_H) || LIST_H, false); // ringkasan bisa lebih tinggi setelah ada hasil
       chart.timeScale().fitContent();
       status(`${nf(bars.length)} candle ${esc(c.sym)} ${c.itv} · ${fmtDT(bars[0].time)} – ${fmtDT(bars[bars.length - 1].time)}${tailMsg(arc, clipped)}`);
     } catch (e) {
@@ -570,13 +607,43 @@
     renderTable();
   }
 
+  // ---------- urutan tabel (klik judul kolom), disimpan di bft_bt_sort ----------
+  const SORT_KEYS = ["no", "setup", "dir", "entry", "fill", "sl", "tp", "exit", "res", "r"];
+  let sort = B.store.get("bt_sort", null);
+  if (!sort || !SORT_KEYS.includes(sort.key) || (sort.dir !== 1 && sort.dir !== -1)) sort = { key: "no", dir: 1 };
+  let selK = -1; // index trade terpilih di last.trades
+  const shownTrades = () => B.btUtil.sortTrades(visibleTrades(), sort.key, sort.dir);
+  function renderSortHead() {
+    document.querySelectorAll("#btHead [data-sort]").forEach((el) => {
+      const on = el.dataset.sort === sort.key;
+      el.classList.toggle("sorted", on); el.classList.toggle("desc", on && sort.dir === -1);
+    });
+  }
+  function sortBy(key) {
+    sort = { key, dir: sort.key === key ? -sort.dir : 1 };
+    B.store.set("bt_sort", sort);
+    renderSortHead();
+    if (last) renderTable();
+  }
+  // ↑/↓: pindah ke trade berikut/sebelumnya sesuai urutan tampil. true bila ada yang dipilih.
+  function stepTrade(d) {
+    if (!last) return false;
+    const rows = [...document.querySelectorAll("#btTrades .bt-row")];
+    if (!rows.length) return false;
+    const cur = rows.findIndex((r) => +r.dataset.k === selK);
+    const next = cur < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, cur + d));
+    focusTrade(+rows[next].dataset.k);
+    rows[next].scrollIntoView({ block: "nearest" });
+    return true;
+  }
+
   function renderTable() {
-    const list = visibleTrades(), bars = last.bars;
+    const list = shownTrades(), bars = last.bars;
     $("btCount").textContent = `${list.length} trade`;
     $("btTrades").innerHTML = list.length ? list.map((t, i) => {
       const idx = last.trades.indexOf(t);
       const res = t.res === "OPEN" ? `<span class="muted">terbuka</span>` : `<span class="${t.r > 0 ? "up" : "down"}">${t.res}</span>`;
-      return `<div class="bt-row" data-k="${idx}"><span class="muted">${i + 1}</span><span title="${t.note}">${t.setup}</span>` +
+      return `<div class="bt-row${idx === selK ? " sel" : ""}" data-k="${idx}"><span class="muted">${i + 1}</span><span title="${t.note}">${t.setup}</span>` +
         `<span class="${t.dir === 1 ? "up" : "down"}">${t.dir === 1 ? "Long" : "Short"}</span>` +
         `<span>${fmtDT(bars[t.fi].time)}</span><span class="r">${fmtP(t.fill)}</span><span class="r">${fmtP(t.sl)}</span><span class="r">${fmtP(t.tp)}</span>` +
         `<span>${t.xi >= 0 ? fmtDT(bars[t.xi].time) : "-"}</span><span>${res}</span>` +
@@ -587,6 +654,7 @@
   function clearLines() { lines.forEach((l) => candles.removePriceLine(l)); lines = []; }
   function focusTrade(k) {
     const t = last && last.trades[k]; if (!t) return;
+    selK = k;
     document.querySelectorAll("#btTrades .bt-row").forEach((r) => r.classList.toggle("sel", +r.dataset.k === k));
     clearLines();
     const pl = (price, color, title, style) => lines.push(candles.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: style, axisLabelVisible: true }));

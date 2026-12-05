@@ -287,8 +287,15 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 /* ---------- tampilan Backtest ---------- */
 .bt-view{display:grid;gap:4px;padding:4px;height:calc(100vh - 58px - 22px);
   grid-template-columns:290px minmax(0,1fr);
-  grid-template-rows:auto minmax(0,1fr) 230px;
-  grid-template-areas:"side sum" "side chart" "side list"}
+  grid-template-rows:auto minmax(0,1fr) 5px var(--bt-list-h, 230px);
+  grid-template-areas:"side sum" "side chart" "side resize" "side list";row-gap:0}
+.bt-view > .bt-sum{margin-bottom:4px}
+.bt-resize{grid-area:resize;cursor:row-resize;border-radius:2px;touch-action:none}
+.bt-resize:hover,.bt-resize.drag{background:var(--accent)}
+#btView.bt-side-min{grid-template-columns:28px minmax(0,1fr)}
+#btView.bt-side-min .bt-side > :not(.left-strip){display:none!important}
+#btView.bt-side-min .bt-side .left-strip{display:flex}
+#btSideMin{margin-left:auto}
 .bt-side{grid-area:side}.bt-sum{grid-area:sum}.bt-chart{grid-area:chart;position:relative}.bt-list{grid-area:list}
 .bt-form{padding:0 10px 8px}
 .bt-form fieldset{border:0;border-top:1px solid var(--line);margin:8px 0 0;padding:6px 0 0}
@@ -322,6 +329,10 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .bt-eq{height:110px;border-top:1px solid var(--line);position:relative}
 .bt-eq-label{position:relative;left:0;top:0;padding:2px 8px;background:none}
 .bt-row{display:grid;grid-template-columns:34px 46px 50px 1.2fr 1fr 1fr 1fr 1.2fr 54px 70px;gap:6px}
+#btHead [data-sort]{cursor:pointer;user-select:none;white-space:nowrap}
+#btHead [data-sort]:hover{color:var(--text)}
+#btHead .sorted{color:var(--accent)}
+#btHead .sorted::after{content:" ▲"}#btHead .sorted.desc::after{content:" ▼"}
 #btTrades .bt-row{padding:2px 10px;border-bottom:1px solid #1b212b;cursor:pointer}
 #btTrades .bt-row:hover{background:var(--panel2)}
 #btTrades .bt-row.sel{background:#2a2410}

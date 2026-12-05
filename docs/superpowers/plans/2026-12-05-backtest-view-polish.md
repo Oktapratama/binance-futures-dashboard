@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Membuat mode Backtest (yang sudah terpisah lewat switch "Trading | Backtest") lebih lega dan lebih enak dipakai: header ringkas, panel setup bisa diciutkan, tabel trade bisa diperbesar, diurutkan, dinavigasi pakai keyboard, dan diekspor ke CSV.
+**Goal:** Membuat mode Backtest (yang sudah terpisah lewat switch "Trading | Backtest") lebih lega dan lebih enak dipakai: header ringkas, panel setup bisa diciutkan, tabel trade bisa diperbesar, diurutkan, dan dinavigasi pakai keyboard. (Export CSV dihapus dari plan atas permintaan user 2026-12-05.)
 
-**Architecture:** Dashboard vanilla JS tanpa build step; tiap fitur adalah IIFE yang menempel ke `window.BFT`. Logika murni (urut trade, CSV) dipindah ke file baru `js/bt-util.js` supaya bisa dites dengan `node --test` lewat shim `window`. Sisanya (DOM, CSS) diubah di `js/backtest.js`, `index.html`, `css/style.css` dan dicek manual di browser.
+**Architecture:** Dashboard vanilla JS tanpa build step; tiap fitur adalah IIFE yang menempel ke `window.BFT`. Logika murni (urut trade) dipindah ke file baru `js/bt-util.js` supaya bisa dites dengan `node --test` lewat shim `window`. Sisanya (DOM, CSS) diubah di `js/backtest.js`, `index.html`, `css/style.css` dan dicek manual di browser.
 
 **Tech Stack:** HTML/CSS/JS biasa, lightweight-charts 4.2.0 (CDN), Node 18+ hanya untuk tes (`node --test`), tanpa dependency npm.
 
@@ -21,9 +21,9 @@
 
 ## Review Focus
 
-1. **Belum ada hasil backtest** (`last === null`): tombol Export, sort header, dan tombol ↑/↓ harus diam tanpa error di console.
-2. **Filter aktif (OB/QM/Fib) lalu sort/navigasi/export**: semuanya bekerja pada `visibleTrades()` yang sudah difilter, bukan seluruh `last.trades`; nomor baris (#) tetap 1..n sesuai urutan tampil.
-3. **Trade masih terbuka (`res === "OPEN"`, `xi === -1`)**: sort by "Keluar" menaruhnya di paling akhir (naik) / paling awal (turun); CSV menulis kolom keluar kosong, bukan error.
+1. **Belum ada hasil backtest** (`last === null`): sort header dan tombol ↑/↓ harus diam tanpa error di console.
+2. **Filter aktif (OB/QM/Fib) lalu sort/navigasi**: semuanya bekerja pada `visibleTrades()` yang sudah difilter, bukan seluruh `last.trades`; nomor baris (#) tetap 1..n sesuai urutan tampil.
+3. **Trade masih terbuka (`res === "OPEN"`, `xi === -1`)**: sort by "Keluar" menaruhnya di paling akhir (naik) / paling awal (turun), bukan error.
 4. **Tinggi tabel tersimpan di luar batas** (mis. `bft_bt_list_h` = 5000 dari layar lain): saat load di-clamp ke 120..(tinggi jendela − 260) px.
 5. **Pindah Trading → Backtest → Trading**: elemen header yang disembunyikan muncul lagi, dan shortcut keyboard Trading (F, P, A, Delete, Esc) tetap jalan di mode Trading.
 
@@ -31,10 +31,10 @@
 
 ## File Structure
 
-- Create `js/bt-util.js` — fungsi murni untuk tabel trade: `sortTrades`, `tradesToCsv`. Menempel ke `window.BFT.btUtil`; juga `module.exports` bila ada (untuk tes).
+- Create `js/bt-util.js` — fungsi murni untuk tabel trade: `sortTrades`. Menempel ke `window.BFT.btUtil`; juga `module.exports` bila ada (untuk tes).
 - Create `tests/bt-util.test.js` — tes `node --test` untuk `bt-util.js`.
-- Modify `index.html` — tandai stat header sebagai `trade-only`, tombol ciutkan panel, handle resize, tombol Export, atribut `data-sort` di header tabel trade, load `js/bt-util.js`.
-- Modify `js/backtest.js` — wiring UI: ciut panel, resize, sort, keyboard, export.
+- Modify `index.html` — tandai stat header sebagai `trade-only`, tombol ciutkan panel, handle resize, atribut `data-sort` di header tabel trade, load `js/bt-util.js`.
+- Modify `js/backtest.js` — wiring UI: ciut panel, resize, sort, keyboard.
 - Modify `css/style.css` — gaya untuk panel ciut, handle resize, header sort.
 
 ---
@@ -58,7 +58,7 @@ git commit -m "feat(backtest): sembunyikan stat live di header saat mode Backtes
 
 ---
 
-### Task 2: Util tabel trade (`sortTrades`, `tradesToCsv`) + tes
+### Task 2: Util tabel trade (`sortTrades`) + tes
 
 **Files:**
 - Create: `js/bt-util.js`
@@ -68,7 +68,6 @@ git commit -m "feat(backtest): sembunyikan stat live di header saat mode Backtes
 - Consumes: bentuk objek trade dari `trade()` di `js/backtest.js`: `{ setup: "OB"|"QM"|"FIB", dir: 1|-1, fi: number, fill, sl, tp, xi: number (−1 bila terbuka), exit, res: "TP"|"SL"|"OPEN", r: number, note: string }`, plus `bars[i].time` (detik unix).
 - Produces:
   - `B.btUtil.sortTrades(list: Trade[], key: "no"|"setup"|"dir"|"entry"|"fill"|"sl"|"tp"|"exit"|"res"|"r", dir: 1|-1) => Trade[]` — array baru, input tidak dimutasi; stabil (seri → urutan `fi` naik). `"no"` dan `"entry"` = by `fi`; `"exit"` = by `xi` dengan `xi === -1` dianggap +∞; `"dir"` by angka `dir`; string dibanding `localeCompare`.
-  - `B.btUtil.tradesToCsv(list: Trade[], bars: Bar[], fmtTime: (sec) => string) => string` — header tetap `No,Setup,Arah,Entry,Harga,SL,TP,Keluar,Hasil,R,Catatan`, pemisah `,`, baris dipisah `\r\n`, angka harga apa adanya (`String(n)`), R dengan 4 desimal, Arah `Long`/`Short`, Keluar kosong bila `xi === -1`, field yang mengandung `,` `"` atau baris baru di-quote dengan `"` digandakan.
   - Pola file: IIFE yang memakai `const B = (typeof window !== "undefined" ? (window.BFT = window.BFT || {}) : {})`, lalu `if (typeof module !== "undefined") module.exports = B.btUtil;`.
 
 - [ ] **Step 1: Tulis tes yang gagal** di `tests/bt-util.test.js` (pakai `node:test` + `node:assert/strict`, `require("../js/bt-util.js")`):
@@ -88,25 +87,15 @@ test("seri diurutkan stabil by fi", () => {
   const a = [T({ fi: 5, setup: "QM" }), T({ fi: 2, setup: "QM" })];
   assert.deepEqual(sortTrades(a, "setup", 1).map((t) => t.fi), [2, 5]);
 });
-test("csv header, open trade, quoting", () => {
-  const bars = Array.from({ length: 10 }, (_, i) => ({ time: i * 60 }));
-  const csv = tradesToCsv([T({ dir: -1, xi: -1, res: "OPEN", r: -0.5, note: 'zona "a", b' })], bars, (s) => "t" + s);
-  const [h, row] = csv.split("\r\n");
-  assert.equal(h, "No,Setup,Arah,Entry,Harga,SL,TP,Keluar,Hasil,R,Catatan");
-  assert.equal(row, '1,OB,Short,t0,100,95,110,,OPEN,-0.5000,"zona ""a"", b"');
-});
-test("csv kosong hanya header", () => {
-  assert.equal(tradesToCsv([], [], String), "No,Setup,Arah,Entry,Harga,SL,TP,Keluar,Hasil,R,Catatan");
-});
 ```
 - [ ] **Step 2:** Run `node --test tests/` → FAIL (`Cannot find module '../js/bt-util.js'`).
 - [ ] **Step 3:** Implement `js/bt-util.js` sesuai Interfaces.
-- [ ] **Step 4:** Run `node --test tests/` → semua 5 tes PASS.
+- [ ] **Step 4:** Run `node --test tests/` → semua 3 tes PASS.
 - [ ] **Step 5:** Tambah `<script src="js/bt-util.js"></script>` tepat sebelum `js/backtest.js` di `index.html`; buka halaman, console bersih, `BFT.btUtil.sortTrades` ada.
 - [ ] **Step 6: Commit**
 ```bash
 git add js/bt-util.js tests/bt-util.test.js index.html
-git commit -m "feat(backtest): util sort & export CSV untuk tabel trade + tes"
+git commit -m "feat(backtest): util sort untuk tabel trade + tes"
 ```
 
 ---
@@ -144,23 +133,22 @@ git commit -m "feat(backtest): util sort & export CSV untuk tabel trade + tes"
 
 ---
 
-### Task 5: Sort kolom, navigasi ↑/↓, dan Export CSV
+### Task 5: Sort kolom dan navigasi ↑/↓
 
 **Files:**
 - Modify: `index.html` (`section.bt-list`), `js/backtest.js` (`renderTable`, `focusTrade`, listener keydown mode Backtest, `init`), `css/style.css`
 
 **Interfaces:**
-- Consumes: `B.btUtil.sortTrades`, `B.btUtil.tradesToCsv` (Task 2); `visibleTrades()`, `focusTrade(k)`, `fmtDT`, `last` di `js/backtest.js`.
+- Consumes: `B.btUtil.sortTrades` (Task 2); `visibleTrades()`, `focusTrade(k)`, `last` di `js/backtest.js`.
 - Produces: tidak ada.
 
-- [ ] **Step 1:** Di `.table-head.bt-row` beri `data-sort` per kolom, urut: `no, setup, dir, entry, fill, sl, tp, exit, res, r`. Di `.panel-head` `bt-list` tambah `<button id="btExport" class="btn" title="Unduh trade yang tampil sebagai CSV">⭳ CSV</button>` setelah `#btCount`.
+- [ ] **Step 1:** Di `.table-head.bt-row` beri `data-sort` per kolom, urut: `no, setup, dir, entry, fill, sl, tp, exit, res, r`.
 - [ ] **Step 2:** State `sort = B.store.get("bt_sort", { key: "no", dir: 1 })`. Klik header: kolom sama → balik arah, kolom lain → arah 1; simpan `bt_sort`; `renderTable()`. Header aktif diberi kelas `sorted` + `▲`/`▼` (CSS `cursor:pointer`, warna `--accent`).
 - [ ] **Step 3:** `renderTable()` memakai `B.btUtil.sortTrades(visibleTrades(), sort.key, sort.dir)`; kolom # tetap nomor urut tampil (1..n); `data-k` tetap index di `last.trades` supaya `focusTrade` tidak berubah. Pertahankan kelas `sel` pada trade yang sedang dipilih setelah re-render.
 - [ ] **Step 4:** Di listener `keydown` capture yang sudah ada (mode Backtest, bukan di input): `ArrowDown`/`ArrowUp` pilih baris berikut/sebelumnya dalam urutan tampil (tanpa pilihan → baris pertama), panggil `focusTrade`, `scrollIntoView({ block: "nearest" })`, `preventDefault()`. Tidak melakukan apa-apa bila `last` null atau tabel kosong (Review Focus #1).
-- [ ] **Step 5:** Klik `#btExport`: bila `last` null atau tidak ada trade tampil → `status("Belum ada trade untuk diekspor.")`. Selain itu buat Blob `text/csv;charset=utf-8` dengan BOM `﻿` (supaya Excel membaca UTF-8) dari `tradesToCsv(sortedVisible, last.bars, fmtDT)`, unduh via `<a download>` bernama `backtest_${sym}_${itv}_${from}_${to}.csv`, lalu `URL.revokeObjectURL`.
-- [ ] **Step 6: Cek manual.** Jalankan backtest BTCUSDT 1h 30 hari. Klik header R dua kali: urutan turun lalu naik, panah berganti, reload mempertahankan sort. Filter "QM" lalu sort & ↑/↓: hanya trade QM, # = 1..n (Review Focus #2). ↑/↓ memindah baris terpilih dan chart ikut zoom ke trade itu. Export: file terbuka di Excel dengan kolom benar, trade terbuka kolom Keluar kosong (Review Focus #3). Sebelum menjalankan backtest: Export/↑/↓/klik header tanpa error di console. Pindah ke Trading: F, P, A, Esc berfungsi seperti biasa (Review Focus #5).
-- [ ] **Step 7:** Run `node --test tests/` → PASS (regresi Task 2).
-- [ ] **Step 8: Commit** — `git commit -am "feat(backtest): sort kolom, navigasi keyboard, export CSV"`
+- [ ] **Step 5: Cek manual.** Jalankan backtest BTCUSDT 1h 30 hari. Klik header R dua kali: urutan turun lalu naik, panah berganti, reload mempertahankan sort. Filter "QM" lalu sort & ↑/↓: hanya trade QM, # = 1..n (Review Focus #2). ↑/↓ memindah baris terpilih dan chart ikut zoom ke trade itu. Sort by Keluar: trade terbuka di paling akhir (naik) / paling awal (turun) (Review Focus #3). Sebelum menjalankan backtest: ↑/↓/klik header tanpa error di console. Pindah ke Trading: F, P, A, Esc berfungsi seperti biasa (Review Focus #5).
+- [ ] **Step 6:** Run `node --test tests/` → PASS (regresi Task 2).
+- [ ] **Step 7: Commit** — `git commit -am "feat(backtest): sort kolom & navigasi keyboard"`
 
 ---
 
@@ -169,4 +157,5 @@ git commit -m "feat(backtest): util sort & export CSV untuk tabel trade + tes"
 - Menggambar kotak zona OB/QM atau garis fib untuk trade terpilih di chart.
 - Menyimpan/membandingkan beberapa hasil run.
 - Layout khusus layar sempit / HP.
+- Export CSV tabel trade (dihapus atas permintaan user 2026-12-05).
 Bisa dijadikan plan terpisah kalau dibutuhkan.
