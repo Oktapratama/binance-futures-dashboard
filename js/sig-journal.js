@@ -39,7 +39,10 @@
     };
   }
 
-  const api = { idOf, closeWith, sync, outcome, summary };
+  // Hanya entry setelah strategi diterapkan (since dalam ms, entryTime dalam detik).
+  const afterApply = (entryTime, since) => !!since && entryTime * 1000 >= since;
+
+  const api = { idOf, closeWith, sync, outcome, summary, afterApply };
   B.sigJournal = api;
   if (typeof module !== "undefined") module.exports = api;
   if (!isBrowser || !B.app || !B.liveSignal || !B.liveSignal.apply) return;
@@ -49,12 +52,15 @@
   let items = B.store.get("sig_journal", []);
   if (!Array.isArray(items)) items = [];
   let filter = "all";
+  const sinceOf = (key, itv) => { const c = LS.current(), s = c && c.list.find((x) => x.key === key && x.itv === itv); return s ? s.since : 0; };
+  // Bersihkan catatan lama yang masuk sebelum strategi diterapkan (versi awal mencatat posisi lama saat pair dibuka).
+  { const n = items.length; items = items.filter((x) => afterApply(x.entryTime, sinceOf(x.key, x.itv)) || !sinceOf(x.key, x.itv) && x.status !== "open"); if (items.length !== n) B.store.set("sig_journal", items); }
   const save = () => { if (items.length > MAX) items = items.slice(0, MAX); B.store.set("sig_journal", items); render(); };
 
   // Catat posisi (dipanggil live-signal & sig-scan). x: { sym, itv, key, params, dir, entry, sl, entryTime }.
   function add(x) {
     const id = idOf(x);
-    if (items.some((it) => it.id === id)) return;
+    if (!afterApply(x.entryTime, sinceOf(x.key, x.itv)) || items.some((it) => it.id === id)) return;
     const cur = LS.current() || {}, m = LS.plan(x.entry, x.sl, cur.capital || 1000, cur.riskPct || 1, cur.maxLev || 5);
     items.unshift({ id, sym: x.sym, itv: x.itv, key: x.key, params: { ...(x.params || {}) }, dir: x.dir, entry: x.entry, sl: x.sl, entryTime: x.entryTime,
       notional: m ? m.notional : null, lev: m ? m.lev : null, status: "open", at: Date.now() });
@@ -115,7 +121,7 @@
     $("sigJSum").innerHTML = s.n || s.open ? `${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · kena SL ${s.sl} · total <b class="${s.pct >= 0 ? "up" : "down"}">${sgn(s.pct)}%</b> ≈ <b class="${s.usd >= 0 ? "up" : "down"}">${usd(s.usd)}</b> · terbuka ${s.open}` : "";
     $("sigJCount").textContent = s.open ? s.open : "";
     $("sigJCount").classList.toggle("hidden", !s.open);
-    if (!list.length) { body.innerHTML = `<div class="empty">Belum ada sinyal tercatat. Posisi dicatat sejak strategi diterapkan di chart (📈 Terapkan) dan dari alert semua pair.</div>`; return; }
+    if (!list.length) { body.innerHTML = `<div class="empty">Belum ada sinyal baru. Yang dicatat hanya entry yang muncul setelah strategi diterapkan (📈 Terapkan), dari pair di chart maupun semua pair. Posisi lama yang masih terbuka ada di daftar chip 📈 di chart.</div>`; return; }
     body.innerHTML = list.map((it) => {
       const o = outcome(it), L = it.dir === 1;
       let pct = it.pct, cls = "";

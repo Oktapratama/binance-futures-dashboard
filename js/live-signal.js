@@ -68,7 +68,7 @@
     const base = { capital: v.capital || 1000, riskPct: v.riskPct || 1, maxLev: v.maxLev || 0, focus: v.focus || null, lines: v.lines !== false };
     const raw = Array.isArray(v.list) ? v.list : v.key ? [v] : [];
     const list = [];
-    for (const x of raw) if (x && x.key && x.itv && !list.some((y) => y.key === x.key)) list.push({ key: x.key, params: { ...(x.params || {}) }, itv: x.itv });
+    for (const x of raw) if (x && x.key && x.itv && !list.some((y) => y.key === x.key)) list.push({ key: x.key, params: { ...(x.params || {}) }, itv: x.itv, since: x.since || 0 });
     return list.length ? { ...base, list: list.slice(0, MAX), focus: list.some((x) => x.key === base.focus) ? base.focus : list[0].key } : null;
   }
   // Ringkasan untuk chip: jumlah LONG / SHORT / netral.
@@ -86,6 +86,16 @@
   // ================= UI (Trading) =================
   const app = B.app, S = B.btStrats, SEC = (B.ta && B.ta.SEC) || { "1h": 3600, "4h": 14400, "1d": 86400 };
   let cur = normalize(B.store.get("live_strat", null));
+  // Waktu strategi diterapkan (ms): rekap tab Sinyal hanya mencatat entry setelah ini. Data lama tanpa waktu = mulai sekarang.
+  if (cur && cur.list.some((x) => !x.since)) { for (const x of cur.list) if (!x.since) x.since = Date.now(); B.store.set("live_strat", cur); }
+  // Strategi yang sama persis (key, TF, parameter) mempertahankan waktu diterapkan lamanya.
+  function stamp(list) {
+    const now = Date.now();
+    return list.map((x) => {
+      const old = cur && cur.list.find((y) => y.key === x.key && y.itv === x.itv && JSON.stringify(y.params) === JSON.stringify(x.params || {}));
+      return { ...x, since: old ? old.since : now };
+    });
+  }
   let open = B.store.get("live_open", false) === true;
   const res = {};          // key -> hasil state() + { src, err }
   const cache = {};        // `${sym}@${itv}` -> { bars, next (ms candle berikut tutup), busy }
@@ -261,7 +271,7 @@
   function apply(st) {
     const prev = cur ? cur.list.filter((x) => x.key !== st.key) : [];
     cur = normalize({ ...(cur || {}), capital: st.capital || (cur && cur.capital), riskPct: st.riskPct || (cur && cur.riskPct), maxLev: st.maxLev || (cur && cur.maxLev),
-      list: [...prev, { key: st.key, params: st.params, itv: st.itv }].slice(-MAX), focus: st.key, lines: cur ? cur.lines : true });
+      list: [...prev, ...stamp([{ key: st.key, params: { ...st.params }, itv: st.itv }])].slice(-MAX), focus: st.key, lines: cur ? cur.lines : true });
     save();
     goTrading(st.sym, st.itv);
     refreshAll();
@@ -270,7 +280,7 @@
   // Ganti daftar dengan beberapa strategi sekaligus (Terapkan semua TOP 5).
   function applyAll(list, o) {
     o = o || {};
-    cur = normalize({ capital: o.capital, riskPct: o.riskPct, maxLev: o.maxLev, list, lines: cur ? cur.lines : true });
+    cur = normalize({ capital: o.capital, riskPct: o.riskPct, maxLev: o.maxLev, list: stamp(list.map((x) => ({ ...x, params: { ...x.params } }))), lines: cur ? cur.lines : true });
     if (!cur) return;
     const tf = cur.list.some((x) => x.itv === app.getInterval()) ? app.getInterval() : cur.list[0].itv;
     cur.focus = cur.list.find((x) => x.itv === tf).key;

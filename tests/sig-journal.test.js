@@ -33,3 +33,10 @@ test("summary: hanya posisi selesai, WR & total", () => {
   assert.equal(s.n, 2); assert.equal(s.wins, 1); assert.equal(s.wr, 50); assert.equal(s.sl, 1); assert.equal(s.open, 1);
   assert.ok(Math.abs(s.pct - 5) < 1e-9);
 });
+
+test("afterApply: hanya entry setelah strategi diterapkan", () => {
+  const since = 1_796_000_000_000;
+  assert.equal(J.afterApply(1_796_000_000, since), true);
+  assert.equal(J.afterApply(1_795_999_999, since), false);
+  assert.equal(J.afterApply(1_796_000_000, 0), false);
+});

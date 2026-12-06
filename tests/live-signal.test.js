@@ -42,7 +42,8 @@ test("ukuran posisi: risiko 1% dari $1.000, SL 2% -> $500, dibatasi leverage", (
 
 test("normalize: data lama satu strategi -> daftar berisi satu", () => {
   const n = L.normalize({ key: "EMAX", params: { f: 20, s: 50, sl: 2 }, itv: "4h", capital: 500, riskPct: 2, maxLev: 3 });
-  assert.deepEqual(n.list, [{ key: "EMAX", params: { f: 20, s: 50, sl: 2 }, itv: "4h" }]);
+  assert.deepEqual(n.list, [{ key: "EMAX", params: { f: 20, s: 50, sl: 2 }, itv: "4h", since: 0 }]);
+  assert.equal(L.normalize({ list: [{ key: "DON", params: {}, itv: "1d", since: 123 }] }).list[0].since, 123);
   assert.equal(n.capital, 500); assert.equal(n.focus, "EMAX"); assert.equal(n.lines, true);
   assert.equal(L.normalize(null), null);
   assert.equal(L.normalize({ list: [] }), null);
