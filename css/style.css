@@ -370,3 +370,79 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .bt-opt-row .btn{padding:0 6px;font-size:11px}
 @media (max-width:900px){.bt-opt-cols{grid-template-columns:1fr}}
 .bt-eq-label .bt-eq-mode{pointer-events:auto}
+
+/* ---------- Backtest v2: halaman Atur & Hasil ---------- */
+.bt-view{display:flex;flex-direction:column;gap:4px;padding:4px;height:calc(100vh - 58px - 22px);position:relative}
+.bt-tabs{display:flex;align-items:center;gap:12px;padding:2px 4px}
+.bt-tabs .intervals button{font-size:13px;padding:4px 14px}
+.bt-tabs .intervals button:disabled{opacity:.4;cursor:default}
+.bt-page{flex:1;min-height:0;overflow:auto;padding:6px 8px 24px}
+.bt-step{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:6px 0}
+.bt-step h3{margin:0;font-size:14px;color:var(--accent)}
+.bt-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.bt-card-s{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.bt-card-s.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.bt-card-top{display:flex;align-items:center;gap:8px}
+.bt-card-top b{font-size:13px}
+.bt-rank{color:var(--muted);font-size:11px}
+.bt-tf{margin-left:auto;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:0 8px;font-size:11px}
+.bt-card-num{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11px}
+.bt-card-why{font-size:11px;flex:1}
+.bt-card-btn{display:flex;gap:6px;flex-wrap:wrap}
+.bt-card-btn .btn{padding:3px 8px}
+.bt-apply{color:var(--up)}
+.bt-card-mine{border-style:dashed}
+.bt-set-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;margin-top:10px}
+.bt-step-box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 12px 10px}
+.bt-step-box .bt-form{padding:0}
+.bt-step-box .bt-form fieldset{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));column-gap:24px}
+.bt-step-box .bt-form fieldset legend{grid-column:1/-1}
+.bt-step-box .bt-form .bt-quick,.bt-step-box .bt-form .bt-note{grid-column:1/-1}
+.bt-run-box{display:flex;flex-direction:column;gap:8px}
+.bt-run-box .bt-run{font-size:14px;padding:10px}
+.bt-adv{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+.bt-adv > summary{cursor:pointer;color:var(--muted);padding:4px 0}
+.bt-adv-form{columns:300px 3;column-gap:24px}
+.bt-adv-form fieldset{break-inside:avoid}
+.bt-res-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.bt-res-head h2{margin:0;font-size:15px}
+.bt-res-actions{margin-left:auto;display:flex;gap:6px}
+.bt-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:8px}
+.bt-kpi-card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 14px;display:flex;flex-direction:column;gap:2px}
+.bt-kpi-card label{color:var(--muted);font-size:11px}
+.bt-kpi-card b{font-size:26px;font-weight:700}
+.bt-kpi-card span{font-size:11px}
+.bt-kpi-line{grid-column:1/-1;font-size:12px}
+.bt-box{margin-bottom:8px;padding:8px 12px;display:block}
+.bt-box-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.bt-box h3{margin:0;font-size:13px}
+.bt-eq{height:340px;border-top:0}
+.bt-eq-mode{display:inline-flex}
+.bt-sum{display:block}
+.bt-sum .bt-break{border-top:0;padding-top:0}
+.bt-years{max-height:none;border-top:0;padding-top:0;overflow:visible;font-size:12px}
+.bt-ycharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:8px}
+.bt-ycap{font-size:11px;margin-bottom:2px}
+.bt-ychart{width:100%;height:auto;max-height:220px;display:block}
+.bt-ychart rect.pos{fill:var(--up)}.bt-ychart rect.neg{fill:var(--down)}.bt-ychart rect.wr{fill:var(--accent);opacity:.8}
+.bt-ychart .axis{stroke:var(--line)}.bt-ychart .ref{stroke:var(--muted);stroke-dasharray:3 3}
+.bt-ychart text{font-size:11px;fill:var(--muted);text-anchor:middle;font-family:var(--font)}
+.bt-ychart text.val{fill:var(--text)}.bt-ychart text.ref-lbl{text-anchor:end}
+.bt-year-row{grid-template-columns:60px repeat(6,minmax(70px,1fr))}
+.bt-fold > summary{cursor:pointer;display:flex;align-items:center;gap:10px;list-style:none}
+.bt-fold > summary::before{content:"▸";color:var(--muted)}
+.bt-fold[open] > summary::before{content:"▾"}
+.bt-fold .bt-price{height:420px;margin-top:6px}
+.bt-fold #btFilter{margin:6px 0}
+.bt-fold #btTrades{max-height:420px}
+.bt-opt{position:absolute;inset:40px 8px 8px;z-index:20;box-shadow:0 8px 30px #000a}
+@media (max-width:900px){.bt-set-row{grid-template-columns:1fr}}
+
+/* Sinyal strategi di chart Trading (js/live-signal.js) */
+.sig-badge{position:absolute;left:8px;bottom:30px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;max-width:calc(100% - 90px);padding:6px 8px 6px 10px;background:rgba(22,26,32,.92);border:1px solid #2b3139;border-radius:6px;font-size:12px;line-height:1.4;pointer-events:auto}
+.sig-badge.hidden{display:none}
+.sig-badge b{color:#eaecef;font-weight:600}
+.sig-badge .sig-warn{color:#f0b90b}
+.sig-badge button{background:#2b3139;border:1px solid #3a414b;color:#eaecef;border-radius:4px;padding:1px 7px;font-size:12px;cursor:pointer}
+.sig-badge button:hover{background:#3a414b}
+.sig-badge .sig-go{background:#f0b90b;color:#111;border-color:#f0b90b}

@@ -38,3 +38,10 @@ test("posisi tumpang tindih: kurva tetap urut waktu exit", () => {
   assert.deepEqual(times, [...times].sort((a, b) => a - b));
   assert.ok(Math.abs(c.points[c.points.length - 1].value - c.final) < 1e-9);
 });
+test("buy & hold: 100 → 150, fee 0,04%; DD dari 200 ke 100 = 50%", () => {
+  const bh = require("../js/bt-money.js").buyHold;
+  const b = [{ time: 1, open: 100, close: 100 }, { time: 2, open: 100, close: 150 }];
+  assert.ok(Math.abs(bh(b, 1000, 0.0004).final - 1499.4) < 1e-9);
+  const b2 = [{ time: 1, open: 100, close: 200 }, { time: 2, open: 200, close: 100 }];
+  assert.ok(Math.abs(bh(b2, 1000, 0).maxDDPct - 50) < 1e-9);
+});

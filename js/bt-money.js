@@ -53,6 +53,20 @@
     return out;
   }
 
-  B.btMoney = { equityCurve, yearly, DEF };
+  // Buy & hold tanpa leverage: beli di open candle pertama (fee satu sisi), nilai = modal × close / open pertama.
+  // points dijarangkan menjadi ≤ 2000 titik (titik terakhir selalu ada).
+  function buyHold(bars, capital = 1000, fee = DEF.fee) {
+    if (!bars.length) return { points: [], final: capital, growthPct: 0, maxDDPct: 0 };
+    const k = (capital * (1 - fee)) / bars[0].open, step = Math.max(1, Math.ceil(bars.length / 2000)), points = [];
+    let peak = 0, dd = 0;
+    bars.forEach((b, i) => {
+      const v = k * b.close; peak = Math.max(peak, v); dd = Math.max(dd, (peak - v) / peak);
+      if (i % step === 0 || i === bars.length - 1) points.push({ time: b.time, value: v });
+    });
+    const final = k * bars[bars.length - 1].close;
+    return { points, final, growthPct: (final / capital - 1) * 100, maxDDPct: dd * 100 };
+  }
+
+  B.btMoney = { equityCurve, yearly, buyHold, DEF };
   if (typeof module !== "undefined") module.exports = B.btMoney;
 })();
