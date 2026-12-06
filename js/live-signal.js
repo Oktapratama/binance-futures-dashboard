@@ -46,6 +46,20 @@
     return maxLev > 0 ? Math.min(n, capital * maxLev) : n;
   }
 
+  // Saran margin & leverage (isolated). Ukuran posisi tetap dari risiko; leverage hanya menentukan margin yang dikunci.
+  // Leverage dipilih supaya harga likuidasi minimal 2× jarak SL dari entry (mmr = maintenance margin ±0,5%),
+  // dibatasi maxLev (default 5x). Margin = notional ÷ leverage.
+  const MMR = 0.005;
+  function plan(entry, sl, capital, riskPct, maxLev) {
+    const dist = Math.abs(entry - sl) / entry, dir = sl < entry ? 1 : -1;
+    const notional = size(entry, sl, capital, riskPct, maxLev);
+    if (!(notional > 0)) return null;
+    const safe = Math.max(1, Math.floor(1 / (2 * dist + MMR)));
+    const lev = Math.max(1, Math.min(safe, maxLev > 0 ? maxLev : 5));
+    const liq = entry * (1 - dir * (1 / lev - MMR));
+    return { notional, lev, margin: notional / lev, liq, safe, riskUsd: (capital * riskPct) / 100 };
+  }
+
   // Data tersimpan (bft_live_strat) -> bentuk baru { list, capital, riskPct, maxLev, focus, lines }.
   // Bentuk lama (satu strategi { key, params, itv, ... }) otomatis menjadi daftar berisi satu.
   const MAX = 5;
@@ -64,7 +78,7 @@
     return o;
   }
 
-  const api = { state, size, normalize, summary, MIN_BARS, MAX };
+  const api = { state, size, plan, normalize, summary, MIN_BARS, MAX };
   B.liveSignal = api;
   if (typeof module !== "undefined") module.exports = api;
   if (!isBrowser || !B.app || !B.app.candles) return;
@@ -156,8 +170,17 @@
     if (r.status === "err") return `<span class="sig-warn">gagal ambil candle ${s.itv}, dicoba lagi</span>`;
     if (r.status === "few") return `<span class="sig-warn">data belum cukup</span>`;
     if (!r.pos) return `<span class="muted">netral · tunggu sinyal</span>`;
-    const L = r.pos.dir === 1, n = size(r.pos.entry, r.pos.sl, cur.capital, cur.riskPct, cur.maxLev);
-    return `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span> <span class="muted">${fmtDate(r.pos.entryTime)}</span> · ${fmtP(r.pos.entry)} · SL ${fmtP(r.pos.sl)} · <span class="muted">${usd(n)}</span>`;
+    const L = r.pos.dir === 1, m = plan(r.pos.entry, r.pos.sl, cur.capital, cur.riskPct, cur.maxLev);
+    const tip = m ? `Isolated ${m.lev}x: margin ${usd(m.margin)} untuk posisi ${usd(m.notional)}. Rugi bila kena SL ±${usd(m.riskUsd)} (${cur.riskPct}% modal). Perkiraan likuidasi ${fmtP(m.liq)}, jauh di luar SL ${fmtP(r.pos.sl)}.` : "";
+    return `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span> <span class="muted">${fmtDate(r.pos.entryTime)}</span> · ${fmtP(r.pos.entry)} · SL ${fmtP(r.pos.sl)}` +
+      (m ? ` · <span class="sig-plan" title="${tip}">posisi ${usd(m.notional)} · <b>${m.lev}x</b> · margin <b>${usd(m.margin)}</b></span>` : "");
+  }
+  // Ringkasan modal untuk semua posisi terbuka: margin terpakai & total risiko.
+  function footPlan() {
+    let margin = 0, n = 0;
+    for (const s of cur.list) { const r = res[s.key]; if (!r || !r.pos) continue; const m = plan(r.pos.entry, r.pos.sl, cur.capital, cur.riskPct, cur.maxLev); if (m) { margin += m.margin; n++; } }
+    const base = `Modal ${usd(cur.capital)} · risiko ${cur.riskPct}%/posisi · isolated`;
+    return n ? `${base} · ${n} posisi: margin ${usd(margin)}, risiko total ${+(n * cur.riskPct).toFixed(2)}%` : base;
   }
   function draw() {
     clearChart();
@@ -189,7 +212,7 @@
         return `<div class="sig-row${isF ? " on" : ""}"><button class="sig-name" data-act="focus" data-k="${s.key}" title="${s.itv === app.getInterval() ? "Gambar strategi ini di chart" : "Pindah chart ke " + s.itv + " dan gambar strategi ini"}">${isF ? "◉" : "○"} ${esc(nameOf(s))} <span class="bt-tf">${s.itv}</span></button>` +
           `<span class="sig-stat">${rowText(s, res[s.key])}</span><button class="sig-x" data-act="del" data-k="${s.key}" title="Hapus strategi ini">✕</button></div>`;
       }).join("") +
-        `<div class="sig-foot"><span class="muted">Risiko ${cur.riskPct}% dari modal ${usd(cur.capital)} · alert saat candle tutup</span>` +
+        `<div class="sig-foot"><span class="muted">${footPlan()}</span>` +
         `<button data-act="lines">${cur.lines ? "Sembunyikan garis" : "Tampilkan garis"}</button><button data-act="off">Matikan semua</button></div>` +
         (B.sigScan && B.sigScan.statusHtml ? B.sigScan.statusHtml() : "") + `</div>`;
     }

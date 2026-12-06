@@ -58,3 +58,17 @@ test("normalize: maks 5, tanpa duplikat, fokus tidak valid -> strategi pertama",
 test("summary: hitung LONG / SHORT / netral", () => {
   assert.deepEqual(L.summary([{ pos: { dir: 1 } }, { pos: { dir: -1 } }, { pos: null }, undefined, { pos: { dir: 1 } }]), { long: 2, short: 1, flat: 2 });
 });
+
+test("plan: leverage supaya likuidasi ≥ 2× jarak SL, dibatasi maxLev", () => {
+  // Donchian BTC: entry 71.423, SL 76.083 (6,5%) -> aman 7x, dibatasi 5x
+  const a = L.plan(71423.3, 76082.64, 1000, 1, 5);
+  assert.equal(a.lev, 5); assert.equal(Math.round(a.notional), 153); assert.equal(Math.round(a.margin), 31);
+  assert.ok(a.liq > 76082.64 * 1.05, "likuidasi short jauh di atas SL");
+  // SL lebar 16,9% -> aman 2x
+  const b = L.plan(45474.8, 53136.5, 1000, 1, 5);
+  assert.equal(b.lev, 2); assert.equal(Math.round(b.margin), 30);
+  // long, SL 1% -> aman 40x, dibatasi 5x; likuidasi di bawah SL
+  const c = L.plan(100, 99, 1000, 1, 5);
+  assert.equal(c.lev, 5); assert.ok(c.liq < 99);
+  assert.equal(L.plan(100, 100, 1000, 1, 5), null);
+});
