@@ -328,7 +328,7 @@
   function updateMarkers() {
     const s = S(), bars = app.getBars();
     if (!s.on || !s.markers || !cur || !bars.length) {
-      if (markersSet) { app.candles.setMarkers([]); markersSet = false; }
+      if (markersSet) { B.markers.clear("whale"); markersSet = false; }
       return;
     }
     const b = book(cur.sym), thr = thrOf(cur.sym), sec = B.ta.SEC[app.getInterval()] || 60;
@@ -351,7 +351,7 @@
       });
     }
     out.sort((a, c) => a.time - c.time || (a.position < c.position ? -1 : 1));
-    app.candles.setMarkers(out);
+    B.markers.set("whale", out);
     markersSet = true;
   }
 
@@ -614,7 +614,7 @@
   });
   let lastBarsSym = "";
   B.on("bars", (bars) => {
-    if (!bars.length && markersSet) { app.candles.setMarkers([]); markersSet = false; }
+    if (!bars.length && markersSet) { B.markers.clear("whale"); markersSet = false; }
     if (bars.length) { dirty = true; lastBarsSym = app.getSymbol(); }
   });
   B.on("bar", (e) => { if (cur && e.closed) dirty = true; });
