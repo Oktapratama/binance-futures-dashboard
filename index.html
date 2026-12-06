@@ -187,7 +187,7 @@
     </div>
 
     <section id="btPageSet" class="bt-page bt-set scroll">
-      <div class="bt-step"><h3>1. Pilih strategi</h3><span class="muted">Hasil riset 2020–Nov 2026, gabungan BTC/ETH/SOL/BNB, modal $1.000, risiko 1% per trade.</span></div>
+      <div class="bt-step"><h3>1. Pilih strategi</h3><span class="muted">Hasil riset 2020–Nov 2026, gabungan BTC/ETH/SOL/BNB, modal $1.000, risiko 1% per trade.</span><button id="btApplyAll2" class="btn bt-apply bt-step-act" title="Tampilkan sinyal kelima strategi di chart Trading">📈 Terapkan semua TOP 5</button></div>
       <div id="btCards" class="bt-cards"></div>
       <div class="bt-set-row">
         <div class="bt-step-box">
@@ -196,7 +196,8 @@
         </div>
         <div class="bt-step-box bt-run-box">
           <div class="bt-step"><h3>3. Jalankan</h3></div>
-          <button id="btRun" class="btn bt-run">▶ Jalankan backtest</button>
+          <button id="btCmp" class="btn bt-run" title="Hitung kelima strategi TOP 5 di timeframe masing-masing dan tampilkan berdampingan">▶ Bandingkan TOP 5</button>
+          <button id="btRun" class="btn">▶ Jalankan strategi terpilih</button>
           <button id="btOptBtn" class="btn" title="Coba banyak kombinasi parameter dan bandingkan periode pilih dengan periode uji">⚙ Optimasi parameter</button>
           <div id="btStatus" class="muted">Pilih strategi, pair, dan periode, lalu jalankan.</div>
           <div class="warn-note">Data: arsip resmi data.binance.vision (USDⓈ-M Futures), tersedia s/d kemarin (UTC). Sinyal hanya memakai data yang sudah tersedia saat itu. Hasil masa lalu tidak menjamin hasil ke depan, bukan saran finansial.</div>
@@ -211,9 +212,12 @@
     <section id="btPageRes" class="bt-page bt-res scroll hidden">
       <div class="bt-res-head">
         <button id="btBack" class="btn">← Ubah pengaturan</button>
+        <button id="btToCmp" class="btn hidden">← Kembali ke perbandingan</button>
         <h2 id="btTitle">Hasil</h2>
-        <span class="bt-res-actions"><button id="btOptBtn2" class="btn">⚙ Optimasi</button><button id="btApply" class="btn bt-apply hidden" title="Tampilkan sinyal strategi ini di chart Trading">📈 Terapkan ke Trading</button></span>
+        <span class="bt-res-actions"><button id="btOptBtn2" class="btn">⚙ Optimasi</button><button id="btApply" class="btn bt-apply hidden" title="Tampilkan sinyal strategi ini di chart Trading">📈 Terapkan ke Trading</button><button id="btApplyAll" class="btn bt-apply hidden" title="Tampilkan sinyal kelima strategi di chart Trading">📈 Terapkan semua TOP 5</button></span>
       </div>
+      <div id="btCmpView" class="bt-cmp hidden"></div>
+      <div id="btDetail">
       <div id="btKpi" class="bt-kpi"></div>
       <section class="panel bt-box">
         <div class="bt-box-head"><h3>Perjalanan modal</h3><span id="btEqMode" class="intervals bt-eq-mode"><button data-eq="usd" title="Modal ($) dari simulasi">Modal $</button><button data-eq="r" title="R kumulatif">R</button></span><span class="muted" id="btEqNote"></span></div>
@@ -234,6 +238,7 @@
         <div id="btHead" class="table-head bt-row" title="Klik judul kolom untuk mengurutkan; ↑/↓ untuk pindah trade"><span data-sort="no">#</span><span data-sort="setup">Setup</span><span data-sort="dir">Arah</span><span data-sort="entry">Entry</span><span data-sort="fill" class="r">Harga</span><span data-sort="sl" class="r">SL</span><span data-sort="tp" class="r">TP</span><span data-sort="exit">Keluar</span><span data-sort="res">Hasil</span><span data-sort="r" class="r">R</span></div>
         <div id="btTrades" class="scroll"><div class="empty">Belum ada trade.</div></div>
       </details>
+      </div>
     </section>
 
     <section id="btOpt" class="panel bt-opt hidden">

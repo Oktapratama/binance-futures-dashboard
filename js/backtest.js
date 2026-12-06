@@ -289,7 +289,7 @@
 
   function setBusy(b) {
     running = b;
-    for (const id of ["btRun", "btDl", "btImp", "btOptBtn"]) if ($(id)) $(id).disabled = b;
+    for (const id of ["btRun", "btCmp", "btDl", "btImp", "btOptBtn"]) if ($(id)) $(id).disabled = b;
   }
 
   const progMsg = (verb) => (done, total, info) => status(total
@@ -565,6 +565,11 @@
     $("btPageTabs").addEventListener("click", (e) => { const p = e.target.dataset.page; if (p && !e.target.disabled) setPage(p); });
     $("btBack").addEventListener("click", () => setPage("set"));
     $("btKpi").addEventListener("click", (e) => { if (e.target.dataset.back) setPage("set"); });
+    $("btCmp").addEventListener("click", startCompare);
+    $("btToCmp").addEventListener("click", () => showView("cmp"));
+    $("btApplyAll").addEventListener("click", () => applyAll());
+    $("btApplyAll2").addEventListener("click", () => applyAll());
+    $("btCmpView").addEventListener("click", onCmp);
     $("btApply").addEventListener("click", () => { const one = last && B.btStrats.single(last.cfg); if (one) applyToTrading({ ...one, sym: last.cfg.sym }); });
     $("btCards").addEventListener("click", onCard);
     $("btPageSet").addEventListener("change", (e) => { if (e.target.closest(".bt-form")) { readForm(); renderCards(); } });
@@ -595,12 +600,12 @@
 
   // ---------- halaman Atur / Hasil ----------
   function setPage(p) {
-    const res = p === "res" && !!last;
+    const res = p === "res" && !!(last || cmp);
     $("btPageSet").classList.toggle("hidden", res);
     $("btPageRes").classList.toggle("hidden", !res);
     $("btPageTabs").querySelectorAll("[data-page]").forEach((b) => b.classList.toggle("on", b.dataset.page === (res ? "res" : "set")));
-    $("btTabNote").textContent = last ? `Hasil terakhir: ${last.cfg.sym} ${last.cfg.itv}` : "";
-    if (res) { eqChart.timeScale().fitContent(); }
+    $("btTabNote").textContent = resView === "cmp" && cmp ? `Perbandingan TOP 5: ${cmp.sym}` : last ? `Hasil terakhir: ${last.cfg.sym} ${last.cfg.itv}` : "";
+    if (res) showView(resView === "cmp" && cmp ? "cmp" : last ? "detail" : "cmp");
   }
   // Kartu TOP 5 + kartu "Setup saya". Kartu menyala = strategi tunggal yang sedang dipilih di form.
   function renderCards() {
@@ -626,6 +631,89 @@
     } else if (t.dataset.mine) {
       $("btAdv").open = true; $("btAdv").scrollIntoView({ behavior: "smooth", block: "start" });
     }
+  }
+  // ================= Bandingkan TOP 5 =================
+  // Tiap strategi dihitung di timeframe-nya sendiri (arsip 1d & 4h), modal & risiko sama (langkah Modal).
+  let cmp = null, resView = "detail";
+  async function startCompare() {
+    if (running) return;
+    const c = readForm();
+    if (!c.sym) return status(`<span class="down">Pilih pair dulu.</span>`);
+    const { from, to, clipped } = range(c);
+    if (!isFinite(from) || !isFinite(to) || to <= from) return status(`<span class="down">Rentang tanggal tidak valid.</span>`);
+    setBusy(true);
+    let fetched = false;
+    try {
+      const barsByItv = {}, arcs = {};
+      for (const itv of [...new Set(B.btStrats.TOP.map((s) => s.itv))]) {
+        status(`Membaca data arsip ${itv}…`);
+        const arc = await BD.loadArchive(c.sym, itv, from, to, { download: c.autoDl, onProg: progMsg(`Mengunduh ${itv}`) });
+        fetched = fetched || arc.fetched; arcs[itv] = arc; barsByItv[itv] = arc.bars;
+      }
+      status("Menghitung 5 strategi…");
+      await sleep(0);
+      const res = B.btStrats.compareTop(barsByItv, { ...c.money, fee: c.fee, side: c.side });
+      const d = barsByItv["1d"] && barsByItv["1d"].length ? barsByItv["1d"] : barsByItv["4h"];
+      cmp = { sym: c.sym, from: c.from, to: c.to, res, bh: d && d.length ? B.btMoney.buyHold(d, c.money.capital, c.fee / 100) : null, first: d && d.length ? d[0].time : null, lastT: d && d.length ? d[d.length - 1].time : null, money: { ...c.money } };
+      $("btPageTabs").querySelector('[data-page="res"]').disabled = false;
+      resView = "cmp";
+      setPage("res");
+      status(`Perbandingan TOP 5 ${esc(c.sym)} selesai${tailMsg(arcs["1d"] || arcs["4h"], clipped)}`);
+    } catch (e) {
+      status(`<span class="down">${esc(e.message || e)}</span>`);
+    } finally { setBusy(false); if (fetched) refreshStore(); }
+  }
+  function showView(v) {
+    resView = v === "cmp" && cmp ? "cmp" : "detail";
+    const isCmp = resView === "cmp";
+    $("btCmpView").classList.toggle("hidden", !isCmp);
+    $("btDetail").classList.toggle("hidden", isCmp);
+    $("btToCmp").classList.toggle("hidden", isCmp || !cmp);
+    $("btOptBtn2").classList.toggle("hidden", isCmp);
+    $("btApplyAll").classList.toggle("hidden", !isCmp);
+    if (isCmp) { $("btApply").classList.add("hidden"); renderCmp(); }
+    else if (last) { render(); }
+  }
+  function spark(points, cap) {
+    if (!points || points.length < 2) return "";
+    const W = 240, H = 54, t0 = points[0].time, t1 = points[points.length - 1].time;
+    const vs = points.map((p) => p.value).concat([cap]), lo = Math.min(...vs), hi = Math.max(...vs), sy = (v) => H - 3 - ((v - lo) / (hi - lo || 1)) * (H - 6);
+    const d = points.map((p, i) => `${i ? "L" : "M"}${(((p.time - t0) / (t1 - t0 || 1)) * W).toFixed(1)},${sy(p.value).toFixed(1)}`).join("");
+    const up = points[points.length - 1].value >= cap;
+    return `<svg class="bt-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${sy(cap)}" y2="${sy(cap)}" class="base"/><path d="${d}" class="${up ? "up" : "down"}"/></svg>`;
+  }
+  function renderCmp() {
+    const r = cmp.res, ok = r.filter((x) => !x.few && x.n), usd = (v) => "$" + nf(Math.round(v)), f1 = (v) => (v == null || !isFinite(v) ? "-" : v.toFixed(1));
+    const best = (fn, hi) => { const v = ok.map(fn); return v.length ? (hi ? Math.max(...v) : Math.min(...v)) : null; };
+    const bF = best((x) => x.final, true), bW = best((x) => x.wr, true), bD = best((x) => x.maxDDPct), bS = best((x) => x.maxStreak);
+    const tag = (on, t) => (on ? `<span class="bt-best">${t}</span>` : "");
+    $("btTitle").textContent = `${cmp.sym} · Bandingkan TOP 5 · ${cmp.first ? fmtD(cmp.first) + " – " + fmtD(cmp.lastT) : ""}`;
+    const live = B.liveSignal && B.liveSignal.list ? B.liveSignal.list().map((x) => x.key) : [];
+    $("btCmpView").innerHTML = `<div class="bt-cmp-note muted">Modal awal ${usd(cmp.money.capital)} · risiko ${cmp.money.riskPct}% per trade · tiap strategi di timeframe-nya sendiri${cmp.bh ? ` · buy &amp; hold: <b class="${cmp.bh.final >= cmp.money.capital ? "up" : "down"}">${usd(cmp.bh.final)}</b> (drawdown ${f1(cmp.bh.maxDDPct)}%)` : ""}</div>` +
+      `<div class="bt-cmp-cards">` + r.map((x) => {
+        const head = `<div class="bt-card-top"><b>${esc(x.name)}</b><span class="bt-tf">${x.itv}</span>${live.includes(x.key) ? `<span class="bt-live" title="Sedang aktif di chart Trading">● aktif</span>` : ""}</div>`;
+        if (x.few || !x.n) return `<div class="bt-cmp-card dim">${head}<div class="muted">${x.few ? `Data ${x.itv} belum cukup (butuh ≥ 250 candle, ada ${x.bars}). Perpanjang periode.` : "Tidak ada trade di periode ini."}</div></div>`;
+        return `<div class="bt-cmp-card">${head}` +
+          `<div class="bt-cmp-final"><b class="${x.final >= cmp.money.capital ? "up" : "down"}">${usd(x.final)}</b>${tag(x.final === bF, "modal terbesar")}<span class="muted">${x.growthPct > 0 ? "+" : ""}${f1(x.growthPct)}%${x.cagrPct != null ? ` · ${f1(x.cagrPct)}%/tahun` : ""}</span></div>` +
+          spark(x.points, cmp.money.capital) +
+          `<div class="bt-cmp-stats"><span>Winrate <b>${f1(x.wr)}%</b>${tag(x.wr === bW, "tertinggi")}</span><span>Max DD <b class="down">${f1(x.maxDDPct)}%</b>${tag(x.maxDDPct === bD, "terkecil")}</span>` +
+          `<span>Kalah beruntun <b>${x.maxStreak}</b>${tag(x.maxStreak === bS, "tersedikit")}</span><span class="muted">${x.n} trade${x.open ? ` · ${x.open} terbuka` : ""}</span></div>` +
+          `<div class="bt-card-btn"><button type="button" class="btn" data-cdetail="${x.id}">Detail</button><button type="button" class="btn bt-apply" data-capply="${x.id}">📈 Terapkan</button></div></div>`;
+      }).join("") + `</div>`;
+  }
+  function onCmp(e) {
+    const t = e.target.closest("button"); if (!t || !cmp) return;
+    const s = B.btStrats.TOP.find((x) => x.id === (t.dataset.cdetail || t.dataset.capply)); if (!s) return;
+    if (t.dataset.capply) return applyToTrading({ key: s.key, params: { ...s.params }, itv: s.itv, sym: cmp.sym });
+    cfg = B.btStrats.toCfg(s, { ...readForm(), sym: cmp.sym, from: cmp.from, to: cmp.to });
+    B.store.set("bt_cfg", cfg);
+    renderForm(); bindPairPicker(); refreshStore(); renderCards();
+    start();
+  }
+  function applyAll() {
+    if (!B.liveSignal || !B.liveSignal.applyAll) return status(`<span class="down">Fitur sinyal Trading belum termuat.</span>`);
+    const sym = cmp ? cmp.sym : readForm().sym;
+    B.liveSignal.applyAll(B.btStrats.TOP.map((s) => ({ key: s.key, params: { ...s.params }, itv: s.itv })), { sym, capital: cfg.money.capital, riskPct: cfg.money.riskPct, maxLev: cfg.money.maxLev });
   }
   // Pindah ke Trading dengan sinyal strategi ini (js/live-signal.js).
   function applyToTrading(st) {
@@ -657,6 +745,7 @@
       render();
       chart.timeScale().fitContent();
       $("btPageTabs").querySelector('[data-page="res"]').disabled = false;
+      resView = "detail";
       setPage("res");
       status(`${nf(bars.length)} candle ${esc(c.sym)} ${c.itv} · ${fmtDT(bars[0].time)} – ${fmtDT(bars[bars.length - 1].time)}${c.combo.mode !== "single" ? ` · ${nf(res.counts.combos)} kombinasi ditemukan` : ""}${tailMsg(arc, clipped)}`);
     } catch (e) {

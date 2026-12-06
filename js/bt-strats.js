@@ -42,6 +42,24 @@
     const { on: _, ...params } = c.ind[on[0]];
     return { key: on[0], params, itv: c.itv };
   }
-  B.btStrats = { TOP, label, toCfg, single };
+  // Bandingkan TOP 5: tiap strategi dihitung di timeframe-nya sendiri dengan modal & risiko yang sama.
+  // barsByItv: { "1d": bars, "4h": bars }; opt: { capital, riskPct, maxLev, fee (% per sisi), side }.
+  const MIN_BARS = 250;
+  function compareTop(barsByItv, opt, list) {
+    const IND = B.btInd || require("./bt-ind.js"), M = B.btMoney || require("./bt-money.js");
+    const o = { capital: 1000, riskPct: 1, maxLev: 5, fee: 0.04, side: "all", ...(opt || {}) };
+    return (list || TOP).map((s) => {
+      const bars = barsByItv[s.itv] || [], base = { id: s.id, key: s.key, itv: s.itv, params: { ...s.params }, name: label(s.key, s.params) };
+      if (bars.length < MIN_BARS) return { ...base, few: true, bars: bars.length };
+      const tr = IND.trades(bars, s.key, s.params, { fee: o.fee, side: o.side });
+      const mc = M.equityCurve(tr, bars, { capital: o.capital, riskPct: o.riskPct, maxLev: o.maxLev, fee: o.fee / 100 });
+      const n = mc.trades.length, wins = mc.trades.filter((t) => t.pnl > 0).length;
+      const step = Math.max(1, Math.ceil(mc.points.length / 150));
+      return { ...base, n, wr: n ? (wins / n) * 100 : null, final: mc.final, growthPct: mc.growthPct, cagrPct: mc.cagrPct, maxDDPct: mc.maxDDPct, maxStreak: mc.maxStreak,
+        open: tr.filter((t) => t.xi < 0).length, points: mc.points.filter((_, i) => i % step === 0 || i === mc.points.length - 1) };
+    });
+  }
+
+  B.btStrats = { TOP, label, toCfg, single, compareTop };
   if (typeof module !== "undefined") module.exports = B.btStrats;
 })();
