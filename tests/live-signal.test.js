@@ -1,0 +1,41 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const I = require("../js/bt-ind.js");
+const L = require("../js/live-signal.js");
+
+function rnd(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function mk(n, seed) { const r = rnd(seed); let p = 100; return Array.from({ length: n }, (_, i) => { const o = p; p = Math.max(1, p * (1 + (r() - 0.5) * 0.06)); const h = Math.max(o, p) * (1 + r() * 0.01), l = Math.min(o, p) * (1 - r() * 0.01); return { time: i * 3600, open: o, high: h, low: l, close: p }; }); }
+
+test("kurang dari 250 candle tutup -> few", () => {
+  assert.equal(L.state(mk(250, 3), "EMAX").status, "few"); // 249 tutup + 1 berjalan
+  assert.equal(L.state(mk(251, 3), "EMAX").status, "ok");
+});
+
+for (const k of I.KEYS) test(`posisi terbuka sama dengan mesin Backtest: ${k}`, () => {
+  for (const seed of [1, 7, 42, 99]) {
+    const bars = mk(700, seed), r = L.state(bars, k);
+    const ps = I.positions(bars, k), o = ps.length && ps[ps.length - 1].res === "OPEN" ? ps[ps.length - 1] : null;
+    if (!o) { assert.equal(r.pos, null); continue; }
+    assert.deepEqual(r.pos, { dir: o.dir, entry: o.entry, sl: o.sl, entryTime: bars[o.fi].time });
+  }
+});
+
+test("candle terakhir yang belum tutup (high/low/close) tidak mengubah hasil", () => {
+  for (const k of I.KEYS) {
+    const a = mk(600, 11), b = a.map((x) => ({ ...x })), z = b[b.length - 1];
+    z.high *= 1.5; z.low *= 0.5; z.close *= 1.3;
+    assert.deepEqual(L.state(a, k), L.state(b, k));
+  }
+});
+
+test("lastClosed: candle terakhir ikut dihitung, closedTime = waktunya", () => {
+  const bars = mk(600, 5), r = L.state(bars, "EMAX", null, { lastClosed: true });
+  assert.equal(r.closedTime, bars[bars.length - 1].time);
+  assert.equal(L.state(bars, "EMAX").closedTime, bars[bars.length - 2].time);
+});
+
+test("ukuran posisi: risiko 1% dari $1.000, SL 2% -> $500, dibatasi leverage", () => {
+  assert.equal(Math.round(L.size(100, 98, 1000, 1, 5)), 500);
+  assert.equal(L.size(100, 99.9, 1000, 1, 5), 5000);
+  assert.equal(L.size(100, 100, 1000, 1, 5), 0);
+});
