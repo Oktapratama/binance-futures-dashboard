@@ -16,6 +16,16 @@
   const DAY = 86400000;
   const FIB_LEVELS = ["0.5", "0.618", "0.65", "0.786"];
   const SETUPS = ["OB", "QM", "FIB", "BOS", "SWP", "FVG"]; // urutan filter, ringkasan, dan label kombinasi
+  const IND = B.btInd; // strategi indikator (DON, EMAX, ST, ADXT, MACD): entry market, tanpa TP
+  // Parameter strategi indikator di form: [kunci, label, min, max, step]
+  const IND_FIELDS = {
+    DON: [["n", "Breakout (candle)", 5, 200], ["x", "Keluar (candle)", 2, 100]],
+    EMAX: [["f", "EMA cepat", 2, 200], ["s", "EMA lambat", 3, 400]],
+    ST: [["k", "Pengali ATR(10)", 0.5, 10, 0.5]],
+    ADXT: [["th", "Ambang ADX", 5, 60]],
+    MACD: [["t", "Filter EMA", 10, 400]],
+  };
+  const IND_NAME = { DON: "Donchian breakout", EMAX: "EMA cross", ST: "Supertrend", ADXT: "Tren ADX(14)", MACD: "MACD + filter EMA" };
   const app = B.app;
   const fmtP = (p) => app.fmtPrice(p);
 
@@ -68,16 +78,20 @@
     fvg: { on: false, minGap: 0.2, entry: "mid" },
     combo: { mode: "single", minN: 2, window: 10, tol: 0.5 },
     side: "all", rr: 2, slAtr: 0.1, expiry: 50, fee: 0.04, oneAtATime: false,
+    ind: Object.fromEntries(IND.KEYS.map((k) => [k, { on: false, ...IND.DEF[k] }])),
+    money: { capital: 1000, riskPct: 1, maxLev: 5 },
+    eqMode: "r",
   };
-  function loadCfg() {
-    const s = B.store.get("bt_cfg", null), out = JSON.parse(JSON.stringify(DEF));
-    if (!s || typeof s !== "object") return out;
-    for (const k in out) {
-      if (out[k] && typeof out[k] === "object") { if (s[k] && typeof s[k] === "object") for (const kk in out[k]) if (typeof s[k][kk] === typeof out[k][kk]) out[k][kk] = s[k][kk]; }
-      else if (typeof s[k] === typeof out[k]) out[k] = s[k];
+  // Nilai tersimpan dipakai hanya bila jenisnya sama dengan default (berlaku di semua kedalaman), jadi konfigurasi lama tetap terbaca.
+  function merge(def, s) {
+    if (!s || typeof s !== "object") return def;
+    for (const k in def) {
+      if (def[k] && typeof def[k] === "object") merge(def[k], s[k]);
+      else if (typeof s[k] === typeof def[k]) def[k] = s[k];
     }
-    return out;
+    return def;
   }
+  function loadCfg() { return merge(JSON.parse(JSON.stringify(DEF)), B.store.get("bt_cfg", null)); }
   let cfg = loadCfg();
   let running = false;
 
@@ -124,6 +138,12 @@
         <label class="f sub"><span>Gap minimal (× ATR)</span>${num("btFvgMin", cfg.fvg.minGap, 0, 3, 0.05)}</label>
         <label class="f sub"><span>Entry</span><select id="btFvgEntry" class="sm">${opts([["mid", "Tengah gap (50%)"], ["edge", "Tepi gap"]], cfg.fvg.entry)}</select></label>
       </fieldset>
+      <fieldset><legend>Strategi indikator</legend>
+        ${IND.KEYS.map((k) => `<label class="f"><span>${chk("btInd" + k, cfg.ind[k].on)} ${IND_NAME[k]}</span></label>` +
+          IND_FIELDS[k].map(([f, t, mn, mx, st]) => `<label class="f sub"><span>${t}</span>${num(`btInd${k}_${f}`, cfg.ind[k][f], mn, mx, st)}</label>`).join("") +
+          `<label class="f sub" title="Jarak stop loss dari harga entry = x × ATR(14)"><span>SL (× ATR)</span>${num(`btInd${k}_sl`, cfg.ind[k].sl, 0.5, 10, 0.5)}</label>`).join("")}
+        <div class="bt-note muted">Entry di open candle berikutnya setelah sinyal, tanpa TP: keluar saat kena SL, sinyal keluar, atau sinyal arah sebaliknya. RR, batas tunggu, dan kombinasi tidak berlaku. Setting awal = hasil riset 2020–2026 (Donchian & ADX & MACD di 1d, EMA & Supertrend di 4h).</div>
+      </fieldset>
       <fieldset><legend>Kombinasi</legend>
         <label class="f"><span>Mode</span><select id="btComboMode" class="sm">${opts([["single", "Tunggal saja"], ["combo", "Kombinasi saja"], ["both", "Tunggal + kombinasi"]], cfg.combo.mode)}</select></label>
         <label class="f"><span>Minimal setup</span>${num("btComboMin", cfg.combo.minN, 2, 6)}</label>
@@ -138,6 +158,12 @@
         <label class="f" title="Order limit dibatalkan bila tidak tersentuh dalam N candle"><span>Batas tunggu entry (candle)</span>${num("btExp", cfg.expiry, 1, 1000)}</label>
         <label class="f" title="Biaya per sisi (taker Binance Futures ≈ 0.05%, maker ≈ 0.02%)"><span>Biaya per sisi (%)</span>${num("btFee", cfg.fee, 0, 1, 0.01)}</label>
         <label class="f"><span>Maks. 1 posisi sekaligus</span>${chk("btOne", cfg.oneAtATime)}</label>
+      </fieldset>
+      <fieldset><legend>Modal</legend>
+        <label class="f"><span>Modal awal ($)</span>${num("btCap", cfg.money.capital, 10, 1e9, 10)}</label>
+        <label class="f" title="Rugi bila kena SL = persen ini dari modal saat itu (modal bertumbuh majemuk)"><span>Risiko per trade (%)</span>${num("btRisk", cfg.money.riskPct, 0.1, 10, 0.1)}</label>
+        <label class="f" title="Nilai posisi maksimal = x × modal"><span>Leverage maks</span>${num("btLev", cfg.money.maxLev, 1, 125)}</label>
+        <div class="bt-note muted">Simulasi memakai biaya per sisi di atas + slippage 0,02% per sisi. Trade yang masih terbuka tidak dihitung.</div>
       </fieldset>`;
     $("btSide").value = cfg.side;
   }
@@ -155,6 +181,10 @@
       combo: { mode: $("btComboMode").value, minN: Math.max(2, Math.min(6, Math.round(n("btComboMin", 2)))), window: Math.max(0, Math.round(n("btComboWin", 10))), tol: Math.max(0, n("btComboTol", 0.5)) },
       side: $("btSide").value, rr: n("btRR", 2), slAtr: n("btSlAtr", 0.1), expiry: Math.round(n("btExp", 50)),
       fee: n("btFee", 0.04), oneAtATime: $("btOne").checked, autoDl: $("btAutoDl").checked,
+      ind: Object.fromEntries(IND.KEYS.map((k) => [k, { on: $("btInd" + k).checked,
+        ...Object.fromEntries(IND_FIELDS[k].map(([f]) => [f, n(`btInd${k}_${f}`, IND.DEF[k][f])])), sl: Math.max(0.1, n(`btInd${k}_sl`, 2)) }])),
+      money: { capital: Math.max(1, n("btCap", 1000)), riskPct: Math.min(10, Math.max(0.01, n("btRisk", 1))), maxLev: Math.max(1, n("btLev", 5)) },
+      eqMode: cfg.eqMode,
     };
     B.store.set("bt_cfg", cfg);
     return cfg;
@@ -258,7 +288,7 @@
 
   function setBusy(b) {
     running = b;
-    for (const id of ["btRun", "btDl", "btImp"]) if ($(id)) $(id).disabled = b;
+    for (const id of ["btRun", "btDl", "btImp", "btOptBtn"]) if ($(id)) $(id).disabled = b;
   }
 
   const progMsg = (verb) => (done, total, info) => status(total
@@ -417,7 +447,8 @@
 
   function run(bars, c) {
     const atr = TA.atr(bars, 14);
-    const singles = buildSetups(bars, c, atr), mode = c.combo.mode;
+    const zoneOn = [c.ob, c.qm, c.fib, c.bos, c.swp, c.fvg].some((x) => x && x.on);
+    const singles = zoneOn ? buildSetups(bars, c, atr) : [], mode = c.combo.mode;
     const combos = mode === "single" ? [] : B.btCombo.combineSetups(singles, atr, c.combo, SETUPS);
     const setups = mode === "combo" ? combos : mode === "both" ? singles.concat(combos) : singles;
     const counts = { setups: setups.length, combos: combos.length, missed: 0, invalid: 0, expired: 0, skip: 0, skippedBusy: 0 };
@@ -426,6 +457,7 @@
       const r = simulate(bars, s, c);
       if (r.status === "trade") trades.push(r); else counts[r.status]++;
     }
+    if (c.ind && IND) for (const k of IND.KEYS) if (c.ind[k] && c.ind[k].on) trades.push(...IND.trades(bars, k, c.ind[k], c));
     trades.sort((a, b) => a.fi - b.fi);
     if (c.oneAtATime) {
       const kept = []; let busyTo = -1;
@@ -496,6 +528,7 @@
     eqLine = eqChart.addBaselineSeries({ baseValue: { type: "price", price: 0 }, lineWidth: 2,
       topLineColor: "#0ecb81", topFillColor1: "rgba(14,203,129,.25)", topFillColor2: "rgba(14,203,129,.02)",
       bottomLineColor: "#f6465d", bottomFillColor1: "rgba(246,70,93,.02)", bottomFillColor2: "rgba(246,70,93,.25)" });
+    eqLine.setData([{ time: Math.floor(todayUTC() / 1000), value: 0 }]); // seri baseline kosong error saat kursor lewat (lightweight-charts 4.2)
 
     $("btForm").addEventListener("click", (e) => {
       const d = e.target.dataset.days;
@@ -532,6 +565,16 @@
     setListH(savedH(), false);
     $("btTrades").addEventListener("click", (e) => { const r = e.target.closest("[data-k]"); if (r) focusTrade(+r.dataset.k); });
     $("btFilter").addEventListener("click", (e) => { const f = e.target.dataset.f; if (f) { setFilter(f); if (last) render(); } });
+    $("btEqMode").addEventListener("click", (e) => {
+      const m = e.target.dataset.eq; if (!m) return;
+      cfg.eqMode = m; B.store.set("bt_cfg", { ...B.store.get("bt_cfg", {}), eqMode: m });
+      if (last) { drawEq(stats(visibleTrades()), last.money); eqChart.timeScale().fitContent(); }
+      else $("btEqMode").querySelectorAll("[data-eq]").forEach((b) => b.classList.toggle("on", b.dataset.eq === m));
+    });
+    $("btSum").addEventListener("toggle", (e) => { if (e.target.classList && e.target.classList.contains("bt-years")) B.store.set("bt_years_open", e.target.open); }, true);
+    $("btEqMode").querySelectorAll("[data-eq]").forEach((b) => b.classList.toggle("on", b.dataset.eq === (cfg.eqMode === "usd" ? "usd" : "r")));
+    $("btOptBtn").addEventListener("click", openOpt);
+    bindOpt();
     $("btSum").addEventListener("click", (e) => {
       const r = e.target.closest("[data-combo]"); if (!r || !last) return;
       setFilter(filter === r.dataset.combo ? "all" : r.dataset.combo); // klik lagi = kembali ke Semua
@@ -545,7 +588,7 @@
   }
 
   let filter = "all";
-  const FILTERS = ["all", ...SETUPS, "COMBO"]; // kode tombol #btFilter
+  const FILTERS = ["all", ...SETUPS, "IND", "COMBO"]; // kode tombol #btFilter
   // Label kombinasi tidak punya tombol: semua tombol dilepas.
   function setFilter(f) {
     filter = f;
@@ -572,10 +615,11 @@
   }
   const status = (html) => { $("btStatus").innerHTML = html; };
 
+  const anySetup = (c) => [c.ob, c.qm, c.fib, c.bos, c.swp, c.fvg].some((x) => x.on) || IND.KEYS.some((k) => c.ind[k].on);
   async function start() {
     if (running) return;
     const c = readForm();
-    if (![c.ob, c.qm, c.fib, c.bos, c.swp, c.fvg].some((x) => x.on)) return status(`<span class="down">Pilih minimal satu setup.</span>`);
+    if (!anySetup(c)) return status(`<span class="down">Pilih minimal satu setup atau strategi indikator.</span>`);
     const { from, to, clipped } = range(c);
     if (!isFinite(from) || !isFinite(to) || to <= from) return status(`<span class="down">Rentang tanggal tidak valid.</span>`);
     setBusy(true);
@@ -601,10 +645,12 @@
   }
 
   // filter: "all", kode setup tunggal, "COMBO" (semua trade kombinasi), atau label kombinasi (klik baris "Hasil per kombinasi")
-  const visibleTrades = () => last.trades.filter((t) => filter === "all" || (filter === "COMBO" ? !!t.members : t.setup === filter));
+  const visibleTrades = () => last.trades.filter((t) => filter === "all" || (filter === "COMBO" ? !!t.members : filter === "IND" ? IND.KEYS.includes(t.setup) : t.setup === filter));
 
   function render() {
     const list = visibleTrades(), st = stats(list), c = last.cfg;
+    const mc = B.btMoney.equityCurve(list, last.bars, { ...c.money, fee: c.fee / 100 });
+    last.money = mc;
     $("btTitle").textContent = `${c.sym} · ${c.itv}`;
     const f = (v, d = 2) => (isFinite(v) ? v.toFixed(d) : v === Infinity ? "∞" : "-");
     const sg = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
@@ -619,12 +665,15 @@
       card("Profit factor", f(st.pf)) +
       card("Max drawdown", f(st.dd) + "R", st.dd > 0 ? "down" : "") +
       card("Kalah beruntun", st.maxStreak) +
+      card(`Modal akhir ($${nf(mc.capital)})`, "$" + nf(Math.round(mc.final)), sg(mc.final - mc.capital), `Risiko ${c.money.riskPct}% per trade, leverage maks ${c.money.maxLev}×, biaya + slippage`) +
+      card("Growth", (mc.growthPct > 0 ? "+" : "") + f(mc.growthPct, 1) + "%", sg(mc.growthPct), mc.cagrPct != null ? `CAGR ${f(mc.cagrPct, 1)}% per tahun` : "") +
+      card("Max DD modal", f(mc.maxDDPct, 1) + "%", mc.maxDDPct > 0 ? "down" : "", "Penurunan terbesar modal dari puncaknya") +
       `<div class="bt-break">
         <div><span class="muted">Long</span> ${by((t) => t.dir === 1)}</div>
         <div><span class="muted">Short</span> ${by((t) => t.dir === -1)}</div>
-        ${SETUPS.filter((s) => filter === "all" && list.some((t) => t.setup === s)).map((s) => `<div><span class="muted">${s}</span> ${by((t) => t.setup === s)}</div>`).join("")}
-        <div class="muted" title="Setup terdeteksi yang tidak menjadi trade">${k.setups} setup${c.combo.mode !== "single" ? ` (${k.combos} kombinasi)` : ""} · ${k.expired} kedaluwarsa · ${k.missed} lolos tanpa entry · ${k.invalid} batal${k.skippedBusy ? ` · ${k.skippedBusy} dilewati (posisi masih terbuka)` : ""}</div>
-      </div>${comboTable()}`;
+        ${SETUPS.concat(IND.KEYS).filter((s) => (filter === "all" || filter === "IND") && list.some((t) => t.setup === s)).map((s) => `<div><span class="muted">${s}</span> ${by((t) => t.setup === s)}</div>`).join("")}
+        ${k.setups || k.skippedBusy || !IND.KEYS.some((x) => c.ind[x].on) ? `<div class="muted" title="Setup terdeteksi yang tidak menjadi trade">${k.setups} setup${c.combo.mode !== "single" ? ` (${k.combos} kombinasi)` : ""} · ${k.expired} kedaluwarsa · ${k.missed} lolos tanpa entry · ${k.invalid} batal${k.skippedBusy ? ` · ${k.skippedBusy} dilewati (posisi masih terbuka)` : ""}</div>` : ""}
+      </div>${comboTable()}${yearTable(mc)}`;
 
     // marker entry & exit
     const bars = last.bars, mk = [];
@@ -635,17 +684,38 @@
     mk.sort((a, b) => a.time - b.time);
     candles.setMarkers(mk);
 
-    // kurva ekuitas (R kumulatif per candle exit)
-    const pts = []; let eq = 0;
-    for (const t of st.closed) {
-      eq += t.r;
-      const time = bars[t.xi].time;
-      if (pts.length && pts[pts.length - 1].time === time) pts[pts.length - 1].value = eq; else pts.push({ time, value: eq });
-    }
-    eqLine.setData(pts);
+    drawEq(st, mc);
     eqChart.timeScale().fitContent();
     clearLines();
     renderTable();
+  }
+
+  // Kurva ekuitas: R kumulatif (per candle exit) atau modal $ dari simulasi (garis dasar = modal awal).
+  function drawEq(st, mc) {
+    const bars = last.bars, money = cfg.eqMode === "usd";
+    let pts = [];
+    if (money) pts = mc.points.map((p) => ({ ...p }));
+    else { let eq = 0; for (const t of st.closed) { eq += t.r; const time = bars[t.xi].time; if (pts.length && pts[pts.length - 1].time === time) pts[pts.length - 1].value = eq; else pts.push({ time, value: eq }); } }
+    eqLine.setData(pts); // data dulu: garis dasar di seri kosong membuat lightweight-charts error
+    if (pts.length) eqLine.applyOptions({ baseValue: { type: "price", price: money ? mc.capital : 0 } });
+    eqChart.applyOptions({ localization: { priceFormatter: money ? (v) => "$" + Math.round(v).toLocaleString("id-ID") : (v) => v.toFixed(1) + "R", timeFormatter: fmtDT } });
+    document.querySelectorAll("#btEqMode [data-eq]").forEach((b) => b.classList.toggle("on", b.dataset.eq === (money ? "usd" : "r")));
+  }
+
+  // Per tahun (tahun exit): trade, winrate, return modal, max DD, kalah beruntun + batang kecil winrate & return.
+  function yearTable(mc) {
+    const ys = B.btMoney.yearly(mc, last.bars);
+    if (!ys.some((y) => y.n)) return "";
+    const f = (v, d = 1) => (v == null || !isFinite(v) ? "–" : v.toFixed(d));
+    const maxRet = Math.max(1, ...ys.map((y) => Math.abs(y.retPct || 0)));
+    const bar = (v, max, cls) => v == null ? "" : `<svg class="bt-ybar" viewBox="0 0 60 8" preserveAspectRatio="none"><rect x="${v < 0 ? 30 - (30 * Math.abs(v)) / max : 30}" y="1" width="${(30 * Math.abs(v)) / max}" height="6" class="${cls || (v < 0 ? "neg" : "pos")}"/><line x1="30" x2="30" y1="0" y2="8"/></svg>`;
+    const wrBar = (v) => v == null ? "" : `<svg class="bt-ybar" viewBox="0 0 60 8" preserveAspectRatio="none"><rect x="0" y="1" width="${(60 * v) / 100}" height="6" class="wr"/></svg>`;
+    const open = B.store.get("bt_years_open", true) !== false;
+    return `<details class="bt-years"${open ? " open" : ""}><summary>Per tahun (modal $${nf(mc.capital)}, risiko ${last.cfg.money.riskPct}%)</summary>` +
+      `<div class="bt-year-row head"><span>Tahun</span><span class="r">Trade</span><span class="r">Winrate</span><span></span><span class="r">Return</span><span></span><span class="r">Max DD</span><span class="r">Kalah beruntun</span></div>` +
+      ys.map((y) => `<div class="bt-year-row${y.retPct != null && y.retPct < 0 ? " neg" : ""}"><span>${y.year}</span><span class="r">${y.n}</span><span class="r">${y.wr == null ? "–" : f(y.wr, 0) + "%"}</span><span>${wrBar(y.wr)}</span>` +
+        `<span class="r ${y.retPct > 0 ? "up" : y.retPct < 0 ? "down" : ""}">${y.retPct == null ? "–" : (y.retPct > 0 ? "+" : "") + f(y.retPct) + "%"}</span><span>${bar(y.retPct, maxRet)}</span>` +
+        `<span class="r">${y.ddPct == null ? "–" : f(y.ddPct) + "%"}</span><span class="r">${y.maxStreak == null ? "–" : y.maxStreak}</span></div>`).join("") + `</details>`;
   }
 
   // Hasil per kombinasi: satu baris per label yang muncul, urut Total R turun; klik baris = filter tabel trade ke label itu.
@@ -700,7 +770,7 @@
       const res = t.res === "OPEN" ? `<span class="muted">terbuka</span>` : `<span class="${t.r > 0 ? "up" : "down"}">${t.res}</span>`;
       return `<div class="bt-row${idx === selK ? " sel" : ""}" data-k="${idx}"><span class="muted">${i + 1}</span><span title="${t.members ? `${t.setup} — ${t.note}` : t.note}">${t.setup}</span>` +
         `<span class="${t.dir === 1 ? "up" : "down"}">${t.dir === 1 ? "Long" : "Short"}</span>` +
-        `<span>${fmtDT(bars[t.fi].time)}</span><span class="r">${fmtP(t.fill)}</span><span class="r">${fmtP(t.sl)}</span><span class="r">${fmtP(t.tp)}</span>` +
+        `<span>${fmtDT(bars[t.fi].time)}</span><span class="r">${fmtP(t.fill)}</span><span class="r">${fmtP(t.sl)}</span><span class="r">${t.tp == null ? "–" : fmtP(t.tp)}</span>` +
         `<span>${t.xi >= 0 ? fmtDT(bars[t.xi].time) : "-"}</span><span>${res}</span>` +
         `<span class="r ${t.r > 0 ? "up" : t.r < 0 ? "down" : ""}">${(t.r > 0 ? "+" : "") + t.r.toFixed(2)}R</span></div>`;
     }).join("") : `<div class="empty">Tidak ada trade dengan pengaturan ini.</div>`;
@@ -713,9 +783,121 @@
     document.querySelectorAll("#btTrades .bt-row").forEach((r) => r.classList.toggle("sel", +r.dataset.k === k));
     clearLines();
     const pl = (price, color, title, style) => lines.push(candles.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: style, axisLabelVisible: true }));
-    pl(t.fill, "#f0b90b", "Entry", 0); pl(t.sl, "#f6465d", "SL", 2); pl(t.tp, "#0ecb81", "TP", 2);
+    pl(t.fill, "#f0b90b", "Entry", 0); pl(t.sl, "#f6465d", "SL", 2); if (t.tp != null) pl(t.tp, "#0ecb81", "TP", 2);
     const a = Math.min(t.refI, t.fi), b = t.xi >= 0 ? t.xi : last.bars.length - 1, pad = Math.max(20, Math.round((b - a) * 0.4));
     chart.timeScale().setVisibleLogicalRange({ from: a - pad, to: b + pad });
+  }
+
+  // ============================================================
+  //  Optimasi otomatis (js/bt-opt.js): grid parameter, periode pilih / uji
+  // ============================================================
+  const OPT = B.btOpt;
+  let optCancel = false, optRows = null, optSplit = 0;
+  // [path, label] parameter yang bisa dioptimasi untuk setup yang dicentang
+  function optParams(c) {
+    const out = [];
+    const z = [["ob", "OB pivot", "pivot"], ["qm", "QM pivot", "pivot"], ["fib", "Fib pivot", "pivot"], ["bos", "BOS pivot", "pivot"], ["swp", "Sweep pivot", "pivot"], ["swp", "Sweep toleransi equal", "eqTol"], ["fvg", "FVG gap minimal", "minGap"]];
+    for (const [k, t, f] of z) if (c[k].on) out.push({ path: `${k}.${f}`, label: t, val: c[k][f] });
+    if ([c.ob, c.qm, c.fib, c.bos, c.swp, c.fvg].some((x) => x.on)) out.push({ path: "rr", label: "Risk:Reward", val: c.rr }, { path: "slAtr", label: "Buffer SL (× ATR)", val: c.slAtr }, { path: "expiry", label: "Batas tunggu entry", val: c.expiry });
+    for (const k of IND.KEYS) if (c.ind[k].on) {
+      for (const [f, t] of IND_FIELDS[k]) out.push({ path: `ind.${k}.${f}`, label: `${IND_NAME[k]}: ${t}`, val: c.ind[k][f], ind: k });
+      out.push({ path: `ind.${k}.sl`, label: `${IND_NAME[k]}: SL (× ATR)`, val: c.ind[k].sl, ind: k });
+    }
+    return out;
+  }
+  function optSpec() {
+    return [...document.querySelectorAll("#btOptParams input[data-path]")].map((el) => ({ path: el.dataset.path, values: OPT.parseValues(el.value) })).filter((x) => x.values.length);
+  }
+  const optCombos = () => OPT.grid(optSpec()).filter(OPT.valid);
+  function optCount() {
+    const n = optCombos().length, el = $("btOptCount");
+    el.textContent = `${nf(n)} kombinasi`;
+    el.classList.toggle("down", n > OPT.MAX_COMBOS);
+    $("btOptRun").disabled = running || n < 1 || n > OPT.MAX_COMBOS;
+    if (n > OPT.MAX_COMBOS) el.textContent += ` (maks ${nf(OPT.MAX_COMBOS)}, kurangi nilai yang dicoba)`;
+  }
+  function openOpt() {
+    if (running) return;
+    const c = readForm();
+    if (!anySetup(c)) return status(`<span class="down">Centang setup atau strategi indikator yang ingin dioptimasi.</span>`);
+    const ps = optParams(c), { from, to } = range(c);
+    const groups = [...new Set(ps.filter((p) => p.ind).map((p) => p.ind))];
+    $("btOptParams").innerHTML = `<div class="muted bt-opt-hint">Isi nilai yang dicoba, dipisah koma (mis. <code>3,5,8</code>). Kosongkan untuk memakai nilai di form.</div>` +
+      ps.map((p) => `<label class="f"><span>${esc(p.label)}</span><input type="text" data-path="${p.path}" value="${esc(p.val)}" spellcheck="false" /></label>`).join("") +
+      (groups.length ? `<div class="bt-quick bt-opt-sug">${groups.map((k) => `<button type="button" class="btn" data-sug="${k}" title="Isi nilai dari riset 2020–2026 dan set pemisah periode ke 2024-01-01">Grid saran ${IND_NAME[k]}</button>`).join("")}</div>` : "");
+    if (isFinite(from) && isFinite(to)) $("btOptSplit").value = iso(from + Math.round(((to - from) * 0.7) / DAY) * DAY);
+    $("btOptStatus").textContent = `${c.sym} ${c.itv} · ${c.from} – ${c.to}`;
+    $("btOptRes").innerHTML = "";
+    optRows = null;
+    $("btOpt").classList.remove("hidden");
+    optCount();
+  }
+  const closeOpt = () => { optCancel = true; $("btOpt").classList.add("hidden"); };
+  function optSuggest(k) {
+    for (const sp of OPT.SUGGEST[k]) { const el = document.querySelector(`#btOptParams input[data-path="${sp.path}"]`); if (el) el.value = sp.values.join(","); }
+    $("btOptSplit").value = "2024-01-01";
+    optCount();
+  }
+  async function runOpt() {
+    if (running) return;
+    const combos = optCombos();
+    if (!combos.length || combos.length > OPT.MAX_COMBOS) return optCount();
+    const c = cfg, { from, to } = range(c);
+    optSplit = Date.parse($("btOptSplit").value + "T00:00:00Z") / 1000;
+    if (!isFinite(optSplit) || optSplit * 1000 <= from || optSplit * 1000 >= to) { $("btOptStatus").innerHTML = `<span class="down">Tanggal pemisah harus di dalam rentang ${c.from} – ${c.to}.</span>`; return; }
+    setBusy(true); optCancel = false; $("btOptRun").disabled = true; $("btOptStop").disabled = false;
+    const st = (h) => { $("btOptStatus").innerHTML = h; };
+    try {
+      st("Membaca data arsip…");
+      const arc = await BD.loadArchive(c.sym, c.itv, from, to, { download: c.autoDl, onProg: (d, t) => st(t ? `Mengunduh arsip… ${d}/${t} file` : "Membaca data tersimpan…") });
+      const bars = arc.bars;
+      if (bars.length < 50) throw new Error("Data terlalu sedikit (kurang dari 50 candle).");
+      const rows = [], t0 = Date.now();
+      for (let i = 0; i < combos.length; i++) {
+        if (optCancel) break;
+        const res = run(bars, OPT.apply(c, combos[i])), sp = OPT.splitTrades(res.trades, bars, optSplit);
+        rows.push({ combo: combos[i], is: OPT.summary(sp.is), os: OPT.summary(sp.os) });
+        if (i % 5 === 4 || i === combos.length - 1) { st(`Menghitung ${nf(i + 1)}/${nf(combos.length)} kombinasi… (${Math.round((Date.now() - t0) / 1000)} dtk)`); await sleep(0); }
+      }
+      optRows = rows;
+      st(`${optCancel ? "Dibatalkan. " : ""}${nf(rows.length)} kombinasi dihitung · ${nf(bars.length)} candle ${esc(c.sym)} ${c.itv} · periode pilih s/d ${$("btOptSplit").value}, uji sesudahnya`);
+      renderOpt();
+    } catch (e) { st(`<span class="down">${esc(e.message || e)}</span>`); }
+    finally { setBusy(false); $("btOptStop").disabled = true; optCount(); }
+  }
+  function renderOpt() {
+    if (!optRows) return;
+    const metric = $("btOptMetric").value, minN = Math.max(0, Math.round(+$("btOptMin").value || 0)), hide = $("btOptHide").checked;
+    let rows = OPT.rank(optRows, metric, minN);
+    if (hide) rows = rows.filter((r) => r.os.total > 0);
+    const f = (v, d = 1) => (v == null || !isFinite(v) ? "–" : v.toFixed(d));
+    const sg = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+    const cell = (s) => `<span class="r">${s.n}</span><span class="r">${s.wr == null ? "–" : f(s.wr, 0) + "%"}</span><span class="r ${sg(s.total)}">${f(s.total)}</span><span class="r">${s.streak}</span>`;
+    const label = (combo) => Object.entries(combo).map(([k, v]) => `${k.replace(/^ind\./, "")}=${v}`).join(" · ") || "(setting form)";
+    const dropped = optRows.length - OPT.rank(optRows, metric, minN).length;
+    $("btOptRes").innerHTML = `<div class="bt-opt-row head"><span>Setting</span><span class="r" title="Periode pilih">Trade</span><span class="r">WR</span><span class="r">Total R</span><span class="r" title="Kalah beruntun">Beruntun</span>` +
+      `<span class="r" title="Periode uji">Trade uji</span><span class="r">WR uji</span><span class="r">Total R uji</span><span class="r">Beruntun uji</span><span>Uji untung</span><span></span></div>` +
+      (rows.length ? rows.slice(0, 300).map((r) => `<div class="bt-opt-row" data-i="${optRows.indexOf(r)}"><span title="${esc(label(r.combo))}">${esc(label(r.combo))}</span>${cell(r.is)}${cell(r.os)}` +
+        `<span class="${r.os.total > 0 ? "up" : "down"}">${r.os.n ? (r.os.total > 0 ? "ya" : "tidak") : "–"}</span><button type="button" class="btn" data-use="1">Pakai</button></div>`).join("")
+        : `<div class="empty">Tidak ada setting yang lolos filter.</div>`) +
+      (dropped ? `<div class="muted bt-opt-hint">${nf(dropped)} setting disembunyikan karena trade di periode pilih kurang dari ${minN}.</div>` : "");
+  }
+  function useOpt(i) {
+    const r = optRows && optRows[i]; if (!r) return;
+    cfg = OPT.apply(readForm(), r.combo);
+    B.store.set("bt_cfg", cfg);
+    renderForm(); bindPairPicker(); refreshStore();
+    closeOpt();
+    start();
+  }
+  function bindOpt() {
+    $("btOptClose").addEventListener("click", closeOpt);
+    $("btOptRun").addEventListener("click", runOpt);
+    $("btOptStop").addEventListener("click", () => { optCancel = true; });
+    $("btOptParams").addEventListener("input", optCount);
+    $("btOptParams").addEventListener("click", (e) => { const k = e.target.dataset.sug; if (k) optSuggest(k); });
+    for (const id of ["btOptMetric", "btOptMin", "btOptHide"]) $(id).addEventListener("change", renderOpt);
+    $("btOptRes").addEventListener("click", (e) => { if (e.target.dataset.use) useOpt(+e.target.closest("[data-i]").dataset.i); });
   }
 
   // ---------- start ----------

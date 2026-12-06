@@ -344,3 +344,29 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 #btTrades .bt-row{padding:2px 10px;border-bottom:1px solid #1b212b;cursor:pointer}
 #btTrades .bt-row:hover{background:var(--panel2)}
 #btTrades .bt-row.sel{background:#2a2410}
+
+/* ---------- Backtest: modal, per tahun, optimasi ---------- */
+.bt-eq-mode{display:inline-flex;margin-left:8px;vertical-align:middle}
+.bt-eq-mode button{padding:0 6px;font-size:10px}
+.bt-years{flex-basis:100%;font-size:11px;border-top:1px solid var(--line);padding-top:4px;max-height:190px;overflow:auto}
+.bt-years summary{cursor:pointer;color:var(--muted);user-select:none}
+.bt-year-row{display:grid;grid-template-columns:48px 50px 56px 64px 70px 64px 60px 92px;gap:8px;align-items:center;padding:1px 4px}
+.bt-year-row.head{color:var(--muted);position:sticky;top:0;background:var(--panel)}
+.bt-year-row.neg{background:rgba(246,70,93,.06)}
+.bt-ybar{width:60px;height:8px;display:block}
+.bt-ybar rect.pos{fill:var(--up)}.bt-ybar rect.neg{fill:var(--down)}.bt-ybar rect.wr{fill:var(--accent);opacity:.7}
+.bt-ybar line{stroke:var(--line)}
+.bt-opt{grid-column:2;grid-row:1 / -1;z-index:5;display:flex;flex-direction:column;min-height:0}
+.bt-opt-body{flex:1;overflow:auto;padding:8px 12px;display:flex;flex-direction:column;gap:8px}
+.bt-opt-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.bt-opt-params input[type=text]{width:150px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}
+.bt-opt-ctl input[type=date]{width:130px}
+.bt-opt-hint{font-size:10px;padding:2px 0 4px}
+.bt-opt-sug{justify-content:flex-start;flex-wrap:wrap}
+.bt-opt-res{font-size:11px}
+.bt-opt-row{display:grid;grid-template-columns:minmax(160px,2.4fr) repeat(8,minmax(44px,.7fr)) 64px 56px;gap:6px;align-items:center;padding:2px 4px;border-bottom:1px solid #1b212b}
+.bt-opt-row > span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-opt-row.head{position:sticky;top:0;background:var(--panel);color:var(--muted)}
+.bt-opt-row .btn{padding:0 6px;font-size:11px}
+@media (max-width:900px){.bt-opt-cols{grid-template-columns:1fr}}
+.bt-eq-label .bt-eq-mode{pointer-events:auto}

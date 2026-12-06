@@ -186,6 +186,7 @@
       <div id="btForm" class="scroll bt-form"></div>
       <div class="bt-actions">
         <button id="btRun" class="btn bt-run">▶ Jalankan backtest</button>
+        <button id="btOptBtn" class="btn" title="Coba banyak kombinasi parameter dan bandingkan periode pilih dengan periode uji">⚙ Optimasi</button>
         <div id="btStatus" class="muted">Pilih pair, rentang tanggal, dan setup, lalu jalankan.</div>
         <div class="warn-note">Sinyal hanya memakai data yang sudah tersedia saat itu (pivot terkonfirmasi setelah N candle). Entry = order limit di tepi zona / level fib. SL &amp; TP di candle yang sama dihitung SL. Data: arsip resmi data.binance.vision (USDⓈ-M Futures), tersedia s/d kemarin (UTC). Hasil masa lalu tidak menjamin hasil ke depan, bukan saran finansial.</div>
       </div>
@@ -195,13 +196,31 @@
     <section class="panel bt-chart">
       <div class="panel-head"><h2 id="btTitle">Chart</h2><span class="muted small-note">Klik baris trade untuk melihat entry, SL, dan TP di chart</span></div>
       <div id="btChart" class="chart-wrap"></div>
-      <div class="sub-label bt-eq-label">Ekuitas (R kumulatif)</div>
+      <div class="sub-label bt-eq-label">Ekuitas <span id="btEqMode" class="intervals bt-eq-mode"><button data-eq="r" class="on" title="R kumulatif">R</button><button data-eq="usd" title="Modal ($) dari simulasi di panel Modal">Modal $</button></span></div>
       <div id="btEq" class="bt-eq"></div>
     </section>
     <div id="btResize" class="bt-resize" title="Geser untuk mengubah tinggi tabel (klik dua kali = ukuran awal)"></div>
+    <section id="btOpt" class="panel bt-opt hidden">
+      <div class="panel-head"><h2>Optimasi otomatis</h2><button id="btOptClose" class="btn" title="Tutup">✕</button></div>
+      <div class="bt-opt-body scroll">
+        <div class="warn-note">Setting terbaik di periode pilih sering gagal di periode uji. Perhatikan kolom periode uji, dan pilih setting yang masih untung di sana.</div>
+        <div class="bt-opt-cols">
+          <div id="btOptParams" class="bt-form bt-opt-params"></div>
+          <div class="bt-form bt-opt-ctl">
+            <label class="f" title="Trade dengan entry sebelum tanggal ini = periode pilih; sesudahnya = periode uji"><span>Pemisah periode</span><input id="btOptSplit" type="date" /></label>
+            <label class="f"><span>Urutkan menurut</span><select id="btOptMetric" class="sm"><option value="total">Total R</option><option value="wr">Winrate</option><option value="streak">Kalah beruntun terkecil</option><option value="pf">Profit factor</option><option value="dd">Drawdown terkecil</option></select></label>
+            <label class="f"><span>Minimal trade (periode pilih)</span><input id="btOptMin" type="number" value="30" min="0" max="10000" /></label>
+            <label class="f"><span><input id="btOptHide" type="checkbox" /> Sembunyikan yang rugi di periode uji</span></label>
+            <div class="bt-quick"><span id="btOptCount" class="muted"></span><button id="btOptRun" class="btn bt-run" type="button">▶ Jalankan optimasi</button><button id="btOptStop" class="btn" type="button" disabled>Batal</button></div>
+            <div id="btOptStatus" class="muted"></div>
+          </div>
+        </div>
+        <div id="btOptRes" class="bt-opt-res"></div>
+      </div>
+    </section>
     <section class="panel bt-list">
       <div class="panel-head">
-        <div id="btFilter" class="intervals"><button data-f="all" class="on">Semua</button><button data-f="OB">OB</button><button data-f="QM">QM</button><button data-f="FIB">Fib</button><button data-f="BOS">BOS</button><button data-f="SWP">Sweep</button><button data-f="FVG">FVG</button><button data-f="COMBO">Kombinasi</button></div>
+        <div id="btFilter" class="intervals"><button data-f="all" class="on">Semua</button><button data-f="OB">OB</button><button data-f="QM">QM</button><button data-f="FIB">Fib</button><button data-f="BOS">BOS</button><button data-f="SWP">Sweep</button><button data-f="FVG">FVG</button><button data-f="IND" title="Strategi indikator">Indikator</button><button data-f="COMBO">Kombinasi</button></div>
         <span id="btCount" class="muted"></span>
       </div>
       <div id="btHead" class="table-head bt-row" title="Klik judul kolom untuk mengurutkan; ↑/↓ untuk pindah trade"><span data-sort="no">#</span><span data-sort="setup">Setup</span><span data-sort="dir">Arah</span><span data-sort="entry">Entry</span><span data-sort="fill" class="r">Harga</span><span data-sort="sl" class="r">SL</span><span data-sort="tp" class="r">TP</span><span data-sort="exit">Keluar</span><span data-sort="res">Hasil</span><span data-sort="r" class="r">R</span></div>
@@ -236,6 +255,9 @@
   <script src="js/bt-util.js"></script>
   <script src="js/bt-smc.js"></script>
   <script src="js/bt-combo.js"></script>
+  <script src="js/bt-ind.js"></script>
+  <script src="js/bt-money.js"></script>
+  <script src="js/bt-opt.js"></script>
   <script src="js/backtest.js"></script>
 </body>
 </html>
