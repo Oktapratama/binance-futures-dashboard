@@ -476,3 +476,7 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .bt-spark path{fill:none;stroke-width:1.6;vector-effect:non-scaling-stroke}
 .bt-spark path.up{stroke:#0ecb81}.bt-spark path.down{stroke:#f6465d}
 .bt-spark line.base{stroke:var(--line);stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.sig-scan{display:flex;align-items:center;gap:8px;border-top:1px solid #2b3139;padding-top:4px;flex-wrap:wrap}
+.sig-scope{display:inline-flex;gap:2px}
+.sig-scope button{background:#2b3139;border:1px solid #3a414b;color:#9aa4b2;border-radius:4px;padding:0 6px}
+.sig-scope button.on{background:#f0b90b;color:#111;border-color:#f0b90b}

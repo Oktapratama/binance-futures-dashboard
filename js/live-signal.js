@@ -88,6 +88,7 @@
     else if (a === "del") { cur.list = cur.list.filter((x) => x.key !== k); delete res[k]; if (!cur.list.length) return off(); if (cur.focus === k) cur.focus = cur.list[0].key; save(); draw(); }
     else if (a === "lines") { cur.lines = !cur.lines; save(); draw(); }
     else if (a === "off") off();
+    else if (a === "scope" && B.sigScan && B.sigScan.setScope) { const v = b.dataset.v; B.sigScan.setScope(v === "all" ? "all" : +v); }
   });
 
   const fmtP = (p) => app.fmtPrice(p);
@@ -189,7 +190,8 @@
           `<span class="sig-stat">${rowText(s, res[s.key])}</span><button class="sig-x" data-act="del" data-k="${s.key}" title="Hapus strategi ini">✕</button></div>`;
       }).join("") +
         `<div class="sig-foot"><span class="muted">Risiko ${cur.riskPct}% dari modal ${usd(cur.capital)} · alert saat candle tutup</span>` +
-        `<button data-act="lines">${cur.lines ? "Sembunyikan garis" : "Tampilkan garis"}</button><button data-act="off">Matikan semua</button></div></div>`;
+        `<button data-act="lines">${cur.lines ? "Sembunyikan garis" : "Tampilkan garis"}</button><button data-act="off">Matikan semua</button></div>` +
+        (B.sigScan && B.sigScan.statusHtml ? B.sigScan.statusHtml() : "") + `</div>`;
     }
     box.innerHTML = list + chip;
     box.classList.remove("hidden");
@@ -269,6 +271,6 @@
     }
   }, 15000);
 
-  Object.assign(api, { apply, applyAll, off, list: () => (cur ? cur.list.slice() : []), current: () => cur, result: (k) => res[k] });
+  Object.assign(api, { apply, applyAll, off, redraw: () => draw(), list: () => (cur ? cur.list.slice() : []), current: () => cur, result: (k) => res[k] });
   refreshAll();
 })();
