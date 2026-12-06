@@ -68,6 +68,7 @@
       }
       for (const s of strats) {
         const r = LS.state(bars, s.key, s.params), k = sym + "@" + itv + "@" + s.key;
+        if (B.sigJournal && B.sigJournal.record) B.sigJournal.record(sym, itv, s, r); // termasuk entry saat dashboard tertutup
         const fresh = freshEntries(r);
         if (!fresh.length || (alerted[k] || 0) >= r.closedTime) continue;
         alerted[k] = r.closedTime;
@@ -75,7 +76,6 @@
         st.found++;
         const name = (B.btStrats ? B.btStrats.label(s.key, s.params) : s.key) + " · " + itv;
         for (const p of fresh) {
-          if (B.sigJournal && B.sigJournal.add) B.sigJournal.add({ sym, itv, key: s.key, params: s.params, dir: p.dir, entry: p.entry, sl: p.sl, entryTime: p.entryTime });
           B.alerts && B.alerts.fire({ kind: p.dir === 1 ? "up" : "down", title: `Sinyal ${name}`, body: `${sym} ${p.dir === 1 ? "LONG" : "SHORT"} di ${app.fmtPrice(p.entry)}, SL ${app.fmtPrice(p.sl)}`, sym, tf: itv });
         }
       }

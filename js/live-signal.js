@@ -142,10 +142,7 @@
     const r = state(bars, s.key, s.params, src === "chart" ? opts : null);
     res[s.key] = { ...r, src };
     const J = B.sigJournal;
-    if (J && J.add && r.status === "ok") {
-      J.syncState(sym, s.itv, s.key, r);
-      if (r.pos) J.add({ sym, itv: s.itv, key: s.key, params: s.params, ...r.pos });
-    }
+    if (J && J.record) J.record(sym, s.itv, s, r);
     if (opts && opts.alert) alertNew(s, r);
   }
   async function fetchTf(itv, alert) {

@@ -66,6 +66,14 @@
       notional: m ? m.notional : null, lev: m ? m.lev : null, status: "open", at: Date.now() });
     save();
   }
+  // Catat semua posisi (terbuka maupun sudah selesai) yang entry-nya setelah strategi diterapkan, lalu tutup yang sudah keluar.
+  // Dipakai chart & pindai semua pair, jadi entry yang terjadi saat dashboard tertutup ikut tercatat saat dibuka lagi.
+  function record(sym, itv, strat, r) {
+    if (!r || r.status !== "ok") return;
+    const since = sinceOf(strat.key, itv);
+    for (const p of r.last) if (afterApply(p.entryTime, since)) add({ sym, itv, key: strat.key, params: strat.params, dir: p.dir, entry: p.entry, sl: p.sl, entryTime: p.entryTime });
+    syncState(sym, itv, strat.key, r);
+  }
   function syncState(sym, itv, key, r) {
     const before = items;
     items = sync(items, sym, itv, key, r);
@@ -142,6 +150,6 @@
   B.on("btab", (t) => { if (t === "signals") render(); });
   setInterval(() => { if (!$("bSignals").classList.contains("hidden") && items.some((x) => x.status === "open")) render(); }, 5000);
 
-  Object.assign(api, { add, syncState, resolve, items: () => items.slice(), render });
+  Object.assign(api, { add, record, syncState, resolve, items: () => items.slice(), render });
   render();
 })();
