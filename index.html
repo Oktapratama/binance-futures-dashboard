@@ -117,6 +117,7 @@
           <button data-btab="alerts" class="on">Riwayat Alert <span id="histCount" class="muted"></span></button>
           <button data-btab="whale">🐳 Whale <span id="wLogCount" class="tab-cnt hidden">0</span></button>
           <button data-btab="liq">Likuidasi</button>
+          <button data-btab="signals">📈 Sinyal <span id="sigJCount" class="tab-cnt hidden">0</span></button>
         </div>
         <div class="btab-tools" data-for="alerts">
           <span class="muted small-note">Klik baris untuk membuka pair</span>
@@ -128,6 +129,11 @@
             placeholder="Watchlist manual / override: SOL, PEPE:50k, BTC:2m"
             title="Pisahkan dengan koma. PAIR saja = masuk watchlist (mode manual / Top N + manual). PAIR:nilai = threshold alert khusus pair itu (k = ribu, m = juta), berlaku juga untuk pair Top N dan pair di chart." />
           <button id="wLogClear" class="btn">Bersihkan</button>
+        </div>
+        <div class="btab-tools hidden" data-for="signals">
+          <span id="sigJSum" class="muted"></span>
+          <select id="sigJFilter" class="sm"></select>
+          <button id="sigJClear" class="btn" title="Hapus posisi yang sudah selesai (posisi terbuka tetap)">Bersihkan</button>
         </div>
         <div class="btab-tools hidden" data-for="liq">
           <label class="chk"><input type="checkbox" id="liqOnlySym" /> hanya pair ini</label>
@@ -143,6 +149,11 @@
       <div id="bWhale" class="tab-body hidden" data-bbody="whale">
         <div class="table-head wlog-row"><span>Waktu</span><span>Pair</span><span>Notifikasi</span><span class="r">Harga</span><span class="r">Nilai</span><span>Detail</span></div>
         <div id="whaleLog" class="scroll"><div class="empty">Belum ada notifikasi whale.</div></div>
+      </div>
+
+      <div id="bSignals" class="tab-body hidden" data-bbody="signals">
+        <div class="table-head sigj-row"><span>Entry</span><span>Pair</span><span>TF</span><span>Strategi</span><span>Arah</span><span class="r">Harga masuk</span><span class="r">Keluar</span><span>Hasil</span><span class="r">%</span><span class="r">≈ $</span></div>
+        <div id="sigJournal" class="scroll"><div class="empty">Belum ada sinyal tercatat.</div></div>
       </div>
 
       <div id="bLiq" class="tab-body hidden" data-bbody="liq">
@@ -296,5 +307,6 @@
   <script src="js/backtest.js"></script>
   <script src="js/live-signal.js"></script>
   <script src="js/sig-scan.js"></script>
+  <script src="js/sig-journal.js"></script>
 </body>
 </html>

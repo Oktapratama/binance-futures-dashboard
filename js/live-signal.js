@@ -131,6 +131,11 @@
     if (!bars.length) { res[s.key] = { status: "load" }; return; }
     const r = state(bars, s.key, s.params, src === "chart" ? opts : null);
     res[s.key] = { ...r, src };
+    const J = B.sigJournal;
+    if (J && J.add && r.status === "ok") {
+      J.syncState(sym, s.itv, s.key, r);
+      if (r.pos) J.add({ sym, itv: s.itv, key: s.key, params: s.params, ...r.pos });
+    }
     if (opts && opts.alert) alertNew(s, r);
   }
   async function fetchTf(itv, alert) {
@@ -165,15 +170,22 @@
     lines = [];
     if (B.markers) B.markers.clear("signal");
   }
+  // Posisi selesai terakhir, mis. " · sebelumnya: LONG +3,2%" (merah/hijau, "SL" bila kena SL).
+  function prevText(r) {
+    const done = r.last.filter((p) => p.exitTime);
+    const p = done[done.length - 1]; if (!p) return "";
+    const pct = ((p.exit - p.entry) / p.entry) * p.dir * 100;
+    return ` <span class="sig-prev" title="Posisi sebelumnya: ${fmtDate(p.entryTime)} → ${fmtDate(p.exitTime)}, masuk ${fmtP(p.entry)}, keluar ${fmtP(p.exit)}">· sebelumnya: ${p.dir === 1 ? "LONG" : "SHORT"} <span class="${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%</span>${p.res === "SL" ? " (SL)" : ""}</span>`;
+  }
   function rowText(s, r) {
     if (!r || r.status === "load") return `<span class="muted">memuat…</span>`;
     if (r.status === "err") return `<span class="sig-warn">gagal ambil candle ${s.itv}, dicoba lagi</span>`;
     if (r.status === "few") return `<span class="sig-warn">data belum cukup</span>`;
-    if (!r.pos) return `<span class="muted">netral · tunggu sinyal</span>`;
+    if (!r.pos) return `<span class="muted">netral · tunggu sinyal</span>${prevText(r)}`;
     const L = r.pos.dir === 1, m = plan(r.pos.entry, r.pos.sl, cur.capital, cur.riskPct, cur.maxLev);
     const tip = m ? `Isolated ${m.lev}x: margin ${usd(m.margin)} untuk posisi ${usd(m.notional)}. Rugi bila kena SL ±${usd(m.riskUsd)} (${cur.riskPct}% modal). Perkiraan likuidasi ${fmtP(m.liq)}, jauh di luar SL ${fmtP(r.pos.sl)}.` : "";
     return `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span> <span class="muted">${fmtDate(r.pos.entryTime)}</span> · ${fmtP(r.pos.entry)} · SL ${fmtP(r.pos.sl)}` +
-      (m ? ` · <span class="sig-plan" title="${tip}">posisi ${usd(m.notional)} · <b>${m.lev}x</b> · margin <b>${usd(m.margin)}</b></span>` : "");
+      (m ? ` · <span class="sig-plan" title="${tip}">posisi ${usd(m.notional)} · <b>${m.lev}x</b> · margin <b>${usd(m.margin)}</b></span>` : "") + prevText(r);
   }
   // Ringkasan modal untuk semua posisi terbuka: margin terpakai & total risiko.
   function footPlan() {

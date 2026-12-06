@@ -481,3 +481,14 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .sig-scope button{background:#2b3139;border:1px solid #3a414b;color:#9aa4b2;border-radius:4px;padding:0 6px}
 .sig-scope button.on{background:#f0b90b;color:#111;border-color:#f0b90b}
 .sig-plan{color:#9aa4b2;cursor:help}.sig-plan b{color:#eaecef;font-weight:600}
+.sig-prev{color:#7c8696}
+/* Rekap sinyal (tab 📈 Sinyal) */
+.sigj-row{display:grid;grid-template-columns:90px 100px 36px minmax(0,1.2fr) 52px 1fr 1fr 150px 110px 80px;gap:8px;align-items:center}
+#sigJournal .sigj-row{padding:3px 10px;border-bottom:1px solid #1b212b;cursor:pointer}
+#sigJournal .sigj-row:hover{background:#161b23}
+.sigj-tag{font-size:11px;border-radius:8px;padding:0 6px;border:1px solid}
+.sigj-tag.win{color:#0ecb81;border-color:#0ecb81}.sigj-tag.loss{color:#f6465d;border-color:#f6465d}
+.sigj-tag.sl{color:#fff;background:#f6465d;border-color:#f6465d}.sigj-tag.open{color:#f0b90b;border-color:#f0b90b}
+.sigj-tag.lost{color:#7c8696;border-color:#7c8696}
+#sigJCount{background:var(--accent);color:#111}
+.btabs button{white-space:nowrap}.btab-tools{min-width:0}#sigJSum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
