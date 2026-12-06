@@ -1,7 +1,9 @@
-/* Sinyal strategi di chart Trading ("Terapkan ke Trading" dari Backtest).
+/* Sinyal strategi di chart Trading ("Terapkan ke Trading" dari Backtest), sampai 5 strategi sekaligus.
    Memakai mesin yang sama dengan Backtest (B.btInd.positions), hanya pada candle yang sudah tutup.
-   Menampilkan badge posisi + ukuran posisi, garis Entry & SL, marker 20 sinyal terakhir, dan alert saat
-   candle tutup memunculkan entry/exit baru. Hanya sinyal: tidak ada order otomatis. */
+   Strategi yang timeframe-nya sama dengan chart memakai candle chart; yang lain mengambil candle sendiri
+   (B.klines) untuk pair aktif, jadi alert semua strategi tetap jalan walau chart di timeframe lain.
+   Tampilan dibuat ringkas: satu chip di pojok chart (klik untuk daftar), dan hanya SATU strategi fokus
+   yang menggambar garis Entry/SL + panah sinyal. Hanya sinyal: tidak ada order otomatis. */
 (() => {
   "use strict";
   const isBrowser = typeof window !== "undefined" && typeof document !== "undefined";
@@ -44,122 +46,229 @@
     return maxLev > 0 ? Math.min(n, capital * maxLev) : n;
   }
 
-  const api = { state, size, MIN_BARS };
+  // Data tersimpan (bft_live_strat) -> bentuk baru { list, capital, riskPct, maxLev, focus, lines }.
+  // Bentuk lama (satu strategi { key, params, itv, ... }) otomatis menjadi daftar berisi satu.
+  const MAX = 5;
+  function normalize(v) {
+    if (!v || typeof v !== "object") return null;
+    const base = { capital: v.capital || 1000, riskPct: v.riskPct || 1, maxLev: v.maxLev || 0, focus: v.focus || null, lines: v.lines !== false };
+    const raw = Array.isArray(v.list) ? v.list : v.key ? [v] : [];
+    const list = [];
+    for (const x of raw) if (x && x.key && x.itv && !list.some((y) => y.key === x.key)) list.push({ key: x.key, params: { ...(x.params || {}) }, itv: x.itv });
+    return list.length ? { ...base, list: list.slice(0, MAX), focus: list.some((x) => x.key === base.focus) ? base.focus : list[0].key } : null;
+  }
+  // Ringkasan untuk chip: jumlah LONG / SHORT / netral.
+  function summary(results) {
+    const o = { long: 0, short: 0, flat: 0 };
+    for (const r of results) { if (r && r.pos) r.pos.dir === 1 ? o.long++ : o.short++; else o.flat++; }
+    return o;
+  }
+
+  const api = { state, size, normalize, summary, MIN_BARS, MAX };
   B.liveSignal = api;
   if (typeof module !== "undefined") module.exports = api;
   if (!isBrowser || !B.app || !B.app.candles) return;
 
   // ================= UI (Trading) =================
-  const app = B.app, S = B.btStrats;
-  let cur = B.store.get("live_strat", null);
-  let lines = [], lastNewBar = 0, lastRes = null;
+  const app = B.app, S = B.btStrats, SEC = (B.ta && B.ta.SEC) || { "1h": 3600, "4h": 14400, "1d": 86400 };
+  let cur = normalize(B.store.get("live_strat", null));
+  let open = B.store.get("live_open", false) === true;
+  const res = {};          // key -> hasil state() + { src, err }
+  const cache = {};        // `${sym}@${itv}` -> { bars, next (ms candle berikut tutup), busy }
+  let lines = [], lastNewBar = 0;
 
-  const badge = document.createElement("div");
-  badge.className = "sig-badge hidden";
-  app.container.appendChild(badge);
-  badge.addEventListener("click", (e) => {
-    const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.act === "off") off();
-    else if (t.dataset.act === "tf") app.open(app.getSymbol(), cur.itv);
-    else if (t.dataset.act === "bt" && B.backtest) B.backtest.setMode("bt");
+  const box = document.createElement("div");
+  box.className = "sig-box hidden";
+  app.container.appendChild(box);
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]"); if (!b || !cur) return;
+    const k = b.dataset.k, a = b.dataset.act;
+    if (a === "toggle") { open = !open; B.store.set("live_open", open); draw(); }
+    else if (a === "focus") { cur.focus = k; save(); const s = cur.list.find((x) => x.key === k); if (s && s.itv !== app.getInterval()) app.open(app.getSymbol(), s.itv); else draw(); }
+    else if (a === "del") { cur.list = cur.list.filter((x) => x.key !== k); delete res[k]; if (!cur.list.length) return off(); if (cur.focus === k) cur.focus = cur.list[0].key; save(); draw(); }
+    else if (a === "lines") { cur.lines = !cur.lines; save(); draw(); }
+    else if (a === "off") off();
   });
 
   const fmtP = (p) => app.fmtPrice(p);
   const usd = (n) => "$" + Math.round(n).toLocaleString("id-ID");
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   function fmtDate(t) {
     const d = new Date(t * 1000), p = (x) => String(x).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
-  const name = () => (S ? S.label(cur.key, cur.params) : cur.key) + " · " + cur.itv;
+  const nameOf = (s) => (S ? S.label(s.key, s.params) : s.key);
+  const save = () => B.store.set("live_strat", cur);
 
+  // Strategi yang digambar di chart: fokus pilihan user bila TF-nya sama dengan chart, selain itu strategi pertama yang TF-nya sama.
+  function focused() {
+    if (!cur) return null;
+    const tf = app.getInterval(), f = cur.list.find((x) => x.key === cur.focus);
+    return f && f.itv === tf ? f : cur.list.find((x) => x.itv === tf) || null;
+  }
+
+  // ---- hitung ----
+  function compute(s, opts) {
+    const sym = app.getSymbol();
+    let bars, src;
+    if (s.itv === app.getInterval()) { bars = app.getBars(); src = "chart"; }
+    else { const c = cache[sym + "@" + s.itv]; if (!c || !c.bars) { res[s.key] = { status: "load" }; return; } bars = c.bars; src = "rest"; }
+    if (!bars.length) { res[s.key] = { status: "load" }; return; }
+    const r = state(bars, s.key, s.params, src === "chart" ? opts : null);
+    res[s.key] = { ...r, src };
+    if (opts && opts.alert) alertNew(s, r);
+  }
+  async function fetchTf(itv, alert) {
+    const sym = app.getSymbol(), k = sym + "@" + itv, c = cache[k] || (cache[k] = {});
+    if (c.busy || !B.klines) return;
+    c.busy = true;
+    try {
+      const bars = await B.klines.fetch(sym, itv, 500);
+      if (sym !== app.getSymbol()) return;
+      c.bars = bars; c.err = null;
+      const L = bars[bars.length - 1];
+      c.next = L ? (L.time + (SEC[itv] || 3600)) * 1000 : Date.now() + 60e3;
+    } catch (e) { c.err = e; c.next = Date.now() + (e.rate ? e.wait * 1000 : 60e3); }
+    finally { c.busy = false; }
+    if (!cur) return;
+    for (const s of cur.list) if (s.itv === itv && s.itv !== app.getInterval()) { compute(s, alert ? { alert: true } : null); if (c.err && !c.bars) res[s.key] = { status: "err" }; }
+    draw();
+  }
+  function refreshAll(opts) {
+    if (!cur) return draw();
+    const tf = app.getInterval(), sym = app.getSymbol();
+    for (const s of cur.list) {
+      if (s.itv === tf) compute(s, opts);
+      else { const c = cache[sym + "@" + s.itv]; if (c && c.bars) compute(s); else { res[s.key] = { status: "load" }; fetchTf(s.itv, false); } }
+    }
+    draw();
+  }
+
+  // ---- gambar ----
   function clearChart() {
     for (const l of lines) { try { app.candles.removePriceLine(l); } catch {} }
     lines = [];
     if (B.markers) B.markers.clear("signal");
   }
-  function show(html) { badge.innerHTML = html; badge.classList.remove("hidden"); }
-  const offBtn = `<button data-act="off" title="Matikan sinyal strategi">✕</button>`;
-
-  function refresh(opts) {
+  function rowText(s, r) {
+    if (!r || r.status === "load") return `<span class="muted">memuat…</span>`;
+    if (r.status === "err") return `<span class="sig-warn">gagal ambil candle ${s.itv}, dicoba lagi</span>`;
+    if (r.status === "few") return `<span class="sig-warn">data belum cukup</span>`;
+    if (!r.pos) return `<span class="muted">netral · tunggu sinyal</span>`;
+    const L = r.pos.dir === 1, n = size(r.pos.entry, r.pos.sl, cur.capital, cur.riskPct, cur.maxLev);
+    return `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span> <span class="muted">${fmtDate(r.pos.entryTime)}</span> · ${fmtP(r.pos.entry)} · SL ${fmtP(r.pos.sl)} · <span class="muted">${usd(n)}</span>`;
+  }
+  function draw() {
     clearChart();
-    if (!cur) { badge.classList.add("hidden"); return; }
-    const head = `<b>📈 ${name()}</b>`;
-    if (app.getInterval() !== cur.itv) {
-      lastRes = null;
-      return show(`${head}<span class="sig-warn">Strategi ini untuk ${cur.itv}, chart sedang ${app.getInterval()}</span><button data-act="tf" class="sig-go">Pindah ke ${cur.itv}</button>${offBtn}`);
+    if (!cur) { box.classList.add("hidden"); return; }
+    const f = focused(), sm = summary(cur.list.map((s) => res[s.key]));
+    if (f && cur.lines) {
+      const r = res[f.key];
+      if (r && r.status === "ok") {
+        const first = (app.getBars()[0] || {}).time || 0, mk = [];
+        for (const p of r.last.slice(-10)) {
+          const L = p.dir === 1;
+          if (p.entryTime >= first) mk.push({ time: p.entryTime, position: L ? "belowBar" : "aboveBar", shape: L ? "arrowUp" : "arrowDown", color: L ? "rgba(14,203,129,.85)" : "rgba(246,70,93,.85)", size: 0.7 });
+          if (p.exitTime && p.exitTime >= first) mk.push({ time: p.exitTime, position: L ? "aboveBar" : "belowBar", shape: "circle", color: "rgba(201,162,39,.8)", size: 0.5 });
+        }
+        if (B.markers) B.markers.set("signal", mk);
+        if (r.pos) {
+          lines.push(app.candles.createPriceLine({ price: r.pos.entry, color: "rgba(138,148,166,.7)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "" }));
+          lines.push(app.candles.createPriceLine({ price: r.pos.sl, color: "rgba(246,70,93,.7)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "SL" }));
+        }
+      }
     }
-    const bars = app.getBars();
-    if (!bars.length) return show(`${head}<span class="muted">memuat candle…</span>${offBtn}`);
-    const r = state(bars, cur.key, cur.params, opts);
-    lastRes = r;
-    if (r.status === "few") return show(`${head}<span class="sig-warn">Data belum cukup (butuh ≥ ${MIN_BARS} candle, ada ${bars.length})</span>${offBtn}`);
-
-    const first = bars[0].time, mk = [];
-    for (const p of r.last) {
-      const L = p.dir === 1;
-      if (p.entryTime >= first) mk.push({ time: p.entryTime, position: L ? "belowBar" : "aboveBar", shape: L ? "arrowUp" : "arrowDown", color: L ? "#0ecb81" : "#f6465d", text: L ? "L" : "S" });
-      if (p.exitTime && p.exitTime >= first) mk.push({ time: p.exitTime, position: L ? "aboveBar" : "belowBar", shape: "circle", color: p.res === "SL" ? "#f6465d" : "#c9a227", text: p.res === "SL" ? "SL" : "X" });
+    const n = cur.list.length;
+    const chip = `<button class="sig-chip" data-act="toggle" title="Klik untuk ${open ? "menutup" : "membuka"} daftar strategi">📈 ${n === 1 ? esc(nameOf(cur.list[0])) + " " + cur.list[0].itv : n + " strategi"}` +
+      ` <span class="up">${sm.long}▲</span> <span class="down">${sm.short}▼</span> <span class="muted">${sm.flat}–</span>${f ? ` <span class="muted">· chart: ${esc(nameOf(f))}</span>` : ""} ${open ? "▾" : "▴"}</button>`;
+    let list = "";
+    if (open) {
+      list = `<div class="sig-list">` + cur.list.map((s) => {
+        const isF = f && f.key === s.key;
+        return `<div class="sig-row${isF ? " on" : ""}"><button class="sig-name" data-act="focus" data-k="${s.key}" title="${s.itv === app.getInterval() ? "Gambar strategi ini di chart" : "Pindah chart ke " + s.itv + " dan gambar strategi ini"}">${isF ? "◉" : "○"} ${esc(nameOf(s))} <span class="bt-tf">${s.itv}</span></button>` +
+          `<span class="sig-stat">${rowText(s, res[s.key])}</span><button class="sig-x" data-act="del" data-k="${s.key}" title="Hapus strategi ini">✕</button></div>`;
+      }).join("") +
+        `<div class="sig-foot"><span class="muted">Risiko ${cur.riskPct}% dari modal ${usd(cur.capital)} · alert saat candle tutup</span>` +
+        `<button data-act="lines">${cur.lines ? "Sembunyikan garis" : "Tampilkan garis"}</button><button data-act="off">Matikan semua</button></div></div>`;
     }
-    if (B.markers) B.markers.set("signal", mk);
-
-    if (r.pos) {
-      const L = r.pos.dir === 1, cap = cur.capital || 1000, risk = cur.riskPct || 1;
-      const n = size(r.pos.entry, r.pos.sl, cap, risk, cur.maxLev || 0);
-      lines.push(app.candles.createPriceLine({ price: r.pos.entry, color: "#8a94a6", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Entry" }));
-      lines.push(app.candles.createPriceLine({ price: r.pos.sl, color: "#f6465d", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "SL" }));
-      show(`${head}<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"} sejak ${fmtDate(r.pos.entryTime)}</span>` +
-        `<span>masuk ${fmtP(r.pos.entry)} · SL ${fmtP(r.pos.sl)}</span>` +
-        `<span class="muted">posisi ${usd(n)} (risiko ${risk}% dari modal ${usd(cap)})</span>${offBtn}`);
-    } else {
-      const p = r.last[r.last.length - 1];
-      show(`${head}<span class="muted">Tidak ada posisi · tunggu sinyal${p && p.exitTime ? ` (keluar terakhir ${fmtDate(p.exitTime)})` : ""}</span>${offBtn}`);
-    }
-    if (opts && opts.alert) alertNew(r);
+    box.innerHTML = list + chip;
+    box.classList.remove("hidden");
   }
 
-  // Alert hanya untuk event di candle yang baru tutup, sekali per pair+timeframe (disimpan di bft_live_alerted).
-  function alertNew(r) {
+  // Alert hanya untuk event di candle yang baru tutup, sekali per pair+TF+strategi (bft_live_alerted).
+  function alertNew(s, r) {
     if (!B.alerts || r.status !== "ok") return;
-    const sym = app.getSymbol(), k = sym + "@" + cur.itv, done = B.store.get("live_alerted", {}) || {};
+    const sym = app.getSymbol(), k = sym + "@" + s.itv + "@" + s.key, done = B.store.get("live_alerted", {}) || {};
     if ((done[k] || 0) >= r.closedTime) return;
-    const title = `Sinyal ${name()}`;
+    const title = `Sinyal ${nameOf(s)} · ${s.itv}`;
     let fired = false;
     for (const p of r.last) {
       if (p.exitSigTime === r.closedTime) {
-        B.alerts.fire({ kind: "info", title, body: `${sym} keluar ${p.dir === 1 ? "LONG" : "SHORT"} (${p.res === "SL" ? "kena SL" : "sinyal keluar"}) di ${fmtP(p.exit)}`, sym, tf: cur.itv });
+        B.alerts.fire({ kind: "info", title, body: `${sym} keluar ${p.dir === 1 ? "LONG" : "SHORT"} (${p.res === "SL" ? "kena SL" : "sinyal keluar"}) di ${fmtP(p.exit)}`, sym, tf: s.itv });
         fired = true;
       }
       if (p.sigTime === r.closedTime) {
-        B.alerts.fire({ kind: p.dir === 1 ? "up" : "down", title, body: `${sym} ${p.dir === 1 ? "LONG" : "SHORT"} di ${fmtP(p.entry)}, SL ${fmtP(p.sl)}`, sym, tf: cur.itv });
+        B.alerts.fire({ kind: p.dir === 1 ? "up" : "down", title, body: `${sym} ${p.dir === 1 ? "LONG" : "SHORT"} di ${fmtP(p.entry)}, SL ${fmtP(p.sl)}`, sym, tf: s.itv });
         fired = true;
       }
     }
     if (fired) { done[k] = r.closedTime; B.store.set("live_alerted", done); }
   }
 
-  function apply(st) {
-    cur = { key: st.key, params: { ...st.params }, itv: st.itv, capital: st.capital, riskPct: st.riskPct, maxLev: st.maxLev };
-    B.store.set("live_strat", cur);
+  function goTrading(sym, itv) {
     if (B.backtest && B.backtest.getMode() !== "trade") B.backtest.setMode("trade");
-    const sym = st.sym && app.getPairs().has(st.sym) ? st.sym : app.getSymbol();
-    if (sym !== app.getSymbol() || app.getInterval() !== cur.itv) app.open(sym, cur.itv);
-    refresh();
-    if (B.alerts) B.alerts.toast(`${name()} aktif di chart. Sinyal baru muncul saat candle ${cur.itv} tutup.`, "info", { title: "Strategi diterapkan" });
+    const s = sym && app.getPairs().has(sym) ? sym : app.getSymbol();
+    if (s !== app.getSymbol() || app.getInterval() !== itv) app.open(s, itv);
+  }
+  // Tambah / perbarui satu strategi (dari tombol Terapkan per strategi).
+  function apply(st) {
+    const prev = cur ? cur.list.filter((x) => x.key !== st.key) : [];
+    cur = normalize({ ...(cur || {}), capital: st.capital || (cur && cur.capital), riskPct: st.riskPct || (cur && cur.riskPct), maxLev: st.maxLev || (cur && cur.maxLev),
+      list: [...prev, { key: st.key, params: st.params, itv: st.itv }].slice(-MAX), focus: st.key, lines: cur ? cur.lines : true });
+    save();
+    goTrading(st.sym, st.itv);
+    refreshAll();
+    if (B.alerts) B.alerts.toast(`${nameOf(st)} ${st.itv} aktif (${cur.list.length} strategi). Sinyal baru muncul saat candle tutup.`, "info", { title: "Strategi diterapkan" });
+  }
+  // Ganti daftar dengan beberapa strategi sekaligus (Terapkan semua TOP 5).
+  function applyAll(list, o) {
+    o = o || {};
+    cur = normalize({ capital: o.capital, riskPct: o.riskPct, maxLev: o.maxLev, list, lines: cur ? cur.lines : true });
+    if (!cur) return;
+    const tf = cur.list.some((x) => x.itv === app.getInterval()) ? app.getInterval() : cur.list[0].itv;
+    cur.focus = cur.list.find((x) => x.itv === tf).key;
+    save();
+    goTrading(o.sym, tf);
+    refreshAll();
+    if (B.alerts) B.alerts.toast(`${cur.list.length} strategi aktif. Klik chip 📈 di pojok kiri bawah chart untuk melihat semua; garis di chart hanya untuk satu strategi (◉).`, "info", { title: "TOP 5 diterapkan" });
   }
   function off() {
-    cur = null; lastRes = null;
+    cur = null;
+    for (const k in res) delete res[k];
     B.store.set("live_strat", null);
-    refresh();
+    draw();
   }
 
-  B.on("bars", () => refresh());
-  B.on("context", () => refresh());
+  B.on("bars", () => refreshAll());
+  B.on("context", () => refreshAll());
   B.on("bar", (e) => {
     if (!cur) return;
-    if (e.closed) refresh({ lastClosed: true, alert: true });
-    else if (e.bar.time > lastNewBar) { lastNewBar = e.bar.time; refresh(); } // candle baru: harga masuk = open asli
+    const mine = cur.list.filter((s) => s.itv === app.getInterval());
+    if (!mine.length) return;
+    if (e.closed) { for (const s of mine) compute(s, { lastClosed: true, alert: true }); draw(); }
+    else if (e.bar.time > lastNewBar) { lastNewBar = e.bar.time; for (const s of mine) compute(s); draw(); }
   });
+  // Strategi di TF lain: ambil ulang candle tak lama setelah candle TF itu tutup.
+  setInterval(() => {
+    if (!cur) return;
+    const sym = app.getSymbol(), now = Date.now();
+    for (const itv of new Set(cur.list.map((s) => s.itv))) {
+      if (itv === app.getInterval()) continue;
+      const c = cache[sym + "@" + itv];
+      if (!c || (!c.busy && c.next && now >= c.next + 5000)) fetchTf(itv, true);
+    }
+  }, 15000);
 
-  Object.assign(api, { apply, off, current: () => cur, last: () => lastRes });
-  refresh();
+  Object.assign(api, { apply, applyAll, off, list: () => (cur ? cur.list.slice() : []), current: () => cur, result: (k) => res[k] });
+  refreshAll();
 })();

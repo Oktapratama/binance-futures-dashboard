@@ -39,3 +39,22 @@ test("ukuran posisi: risiko 1% dari $1.000, SL 2% -> $500, dibatasi leverage", (
   assert.equal(L.size(100, 99.9, 1000, 1, 5), 5000);
   assert.equal(L.size(100, 100, 1000, 1, 5), 0);
 });
+
+test("normalize: data lama satu strategi -> daftar berisi satu", () => {
+  const n = L.normalize({ key: "EMAX", params: { f: 20, s: 50, sl: 2 }, itv: "4h", capital: 500, riskPct: 2, maxLev: 3 });
+  assert.deepEqual(n.list, [{ key: "EMAX", params: { f: 20, s: 50, sl: 2 }, itv: "4h" }]);
+  assert.equal(n.capital, 500); assert.equal(n.focus, "EMAX"); assert.equal(n.lines, true);
+  assert.equal(L.normalize(null), null);
+  assert.equal(L.normalize({ list: [] }), null);
+});
+
+test("normalize: maks 5, tanpa duplikat, fokus tidak valid -> strategi pertama", () => {
+  const mk = (key) => ({ key, params: {}, itv: "1d" });
+  const n = L.normalize({ list: [mk("DON"), mk("DON"), mk("EMAX"), mk("ST"), mk("ADXT"), mk("MACD"), mk("X")], focus: "ZZZ" });
+  assert.deepEqual(n.list.map((x) => x.key), ["DON", "EMAX", "ST", "ADXT", "MACD"]);
+  assert.equal(n.focus, "DON");
+});
+
+test("summary: hitung LONG / SHORT / netral", () => {
+  assert.deepEqual(L.summary([{ pos: { dir: 1 } }, { pos: { dir: -1 } }, { pos: null }, undefined, { pos: { dir: 1 } }]), { long: 2, short: 1, flat: 2 });
+});

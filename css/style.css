@@ -438,11 +438,41 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .bt-opt{position:absolute;inset:40px 8px 8px;z-index:20;box-shadow:0 8px 30px #000a}
 @media (max-width:900px){.bt-set-row{grid-template-columns:1fr}}
 
-/* Sinyal strategi di chart Trading (js/live-signal.js) */
-.sig-badge{position:absolute;left:8px;bottom:30px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;max-width:calc(100% - 90px);padding:6px 8px 6px 10px;background:rgba(22,26,32,.92);border:1px solid #2b3139;border-radius:6px;font-size:12px;line-height:1.4;pointer-events:auto}
-.sig-badge.hidden{display:none}
-.sig-badge b{color:#eaecef;font-weight:600}
-.sig-badge .sig-warn{color:#f0b90b}
-.sig-badge button{background:#2b3139;border:1px solid #3a414b;color:#eaecef;border-radius:4px;padding:1px 7px;font-size:12px;cursor:pointer}
-.sig-badge button:hover{background:#3a414b}
-.sig-badge .sig-go{background:#f0b90b;color:#111;border-color:#f0b90b}
+/* Sinyal strategi di chart Trading (js/live-signal.js): chip ringkas + daftar yang bisa dibuka */
+.sig-box{position:absolute;left:52px;bottom:30px;z-index:6;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 90px);font-size:12px;pointer-events:none}
+.sig-box.hidden{display:none}
+.sig-box>*{pointer-events:auto}
+.sig-box button{font:inherit;cursor:pointer}
+.sig-chip{background:rgba(22,26,32,.85);border:1px solid #2b3139;color:#eaecef;border-radius:12px;padding:2px 10px}
+.sig-chip:hover{border-color:#f0b90b}
+.sig-list{background:rgba(22,26,32,.95);border:1px solid #2b3139;border-radius:6px;padding:4px 6px;display:flex;flex-direction:column;gap:2px;min-width:420px}
+.sig-row{display:flex;align-items:center;gap:8px;padding:2px 2px;border-radius:4px}
+.sig-row.on{background:rgba(240,185,11,.08)}
+.sig-name{background:none;border:0;color:#eaecef;padding:0;display:flex;align-items:center;gap:6px;min-width:190px;text-align:left}
+.sig-name .bt-tf{margin-left:0}
+.sig-row.on .sig-name{color:#f0b90b}
+.sig-stat{flex:1;white-space:nowrap}
+.sig-x{background:none;border:0;color:#7c8696;padding:0 4px}
+.sig-x:hover{color:#f6465d}
+.sig-warn{color:#f0b90b}
+.sig-foot{display:flex;align-items:center;gap:8px;border-top:1px solid #2b3139;margin-top:2px;padding-top:4px}
+.sig-foot .muted{flex:1}
+.sig-foot button{background:#2b3139;border:1px solid #3a414b;color:#eaecef;border-radius:4px;padding:1px 7px}
+
+/* Bandingkan TOP 5 (halaman Hasil) */
+.bt-step-act{margin-left:auto}
+.bt-cmp{display:flex;flex-direction:column;gap:8px}
+.bt-cmp-note{font-size:12px}
+.bt-cmp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.bt-cmp-card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.bt-cmp-card.dim{opacity:.7}
+.bt-cmp-final{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.bt-cmp-final b{font-size:24px;font-weight:700}
+.bt-cmp-final .muted{width:100%;font-size:11px}
+.bt-cmp-stats{display:flex;flex-direction:column;gap:2px;font-size:12px}
+.bt-best{margin-left:4px;font-size:10px;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:0 5px;white-space:nowrap}
+.bt-live{font-size:10px;color:#0ecb81}
+.bt-spark{width:100%;height:54px;display:block}
+.bt-spark path{fill:none;stroke-width:1.6;vector-effect:non-scaling-stroke}
+.bt-spark path.up{stroke:#0ecb81}.bt-spark path.down{stroke:#f6465d}
+.bt-spark line.base{stroke:var(--line);stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
