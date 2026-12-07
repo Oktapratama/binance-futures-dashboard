@@ -74,10 +74,11 @@
     }).sort((a, b) => b.n - a.n || b.open - a.open);
   }
 
-  // Trading plan (riset 7 Des 2026, modal $1.000 risiko 1%): maks 1 posisi per pair, maks 6 posisi terbuka.
+  // Trading plan (riset 7 Des 2026, modal $1.000 risiko 1%). Pilihan user: tanpa batas (semua sinyal dicatat).
+  // Untuk membatasi, isi mis. { pairMax: 1, openMax: 6 }.
   // Posisi yang melanggar ditandai skip (alasan) dan tidak ikut modal/statistik; tetap dilacak agar penandaan bisa
   // dihitung ulang berurutan waktu entry setiap ada perubahan (catatan susulan bisa datang tidak berurutan).
-  const PLAN = { pairMax: 1, openMax: 6 };
+  const PLAN = { pairMax: Infinity, openMax: Infinity };
   const counted = (x) => !x.skip && x.status !== "lost";
   // Posisi yang masih terbuka pada detik t (masuk sebelum/di t, belum keluar).
   const openAt = (it, t) => counted(it) && it.entryTime <= t && (it.status === "open" || it.exitTime > t);
@@ -227,7 +228,7 @@
       fl[it.id] = v; float += v;
     }
     const nav = eq.final + float, gn = (nav / cap - 1) * 100;
-    $("sigJSum").innerHTML = s.n || s.open ? `Modal <b>${usd(cap)}</b> → <b class="${g >= 0 ? "up" : "down"}">${usd(eq.final)}</b> (${sgn(g, 1)}%)${s.open ? ` · dengan posisi terbuka <b class="${gn >= 0 ? "up" : "down"}">${usd(nav)}</b> (${sgn(gn, 1)}%)` : ""} · ${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · TP1 ${s.tp1} · kena SL ${s.sl} · terbuka ${s.open}/${PLAN.openMax}${nSkip ? ` · dilewati ${nSkip}` : ""}` : "";
+    $("sigJSum").innerHTML = s.n || s.open ? `Modal <b>${usd(cap)}</b> → <b class="${g >= 0 ? "up" : "down"}">${usd(eq.final)}</b> (${sgn(g, 1)}%)${s.open ? ` · dengan posisi terbuka <b class="${gn >= 0 ? "up" : "down"}">${usd(nav)}</b> (${sgn(gn, 1)}%)` : ""} · ${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · TP1 ${s.tp1} · kena SL ${s.sl} · terbuka ${s.open}${isFinite(PLAN.openMax) ? "/" + PLAN.openMax : ""}${nSkip ? ` · dilewati ${nSkip}` : ""}` : "";
     const strat = byStrategy(items).map((g) => {
       const it = items.find((x) => x.key === g.key && x.itv === g.itv), on = filter === g.k;
       const wr = g.wr == null ? "WR -" : `WR <b class="${g.wr >= 50 ? "up" : g.wr >= 35 ? "" : "down"}">${g.wr.toFixed(0)}%</b> (${g.wins}/${g.n})`;
@@ -235,7 +236,7 @@
         `<span>${esc(name(it))} ${g.itv}</span> ${wr}${g.n ? ` · <b class="${g.sumR >= 0 ? "up" : "down"}">${sgn(g.sumR)}R</b>` : ""} · SL ${g.sl}${g.open ? ` · terbuka ${g.open}` : ""}</button>`;
     }).join("");
     if ($("sigJStrat").innerHTML !== strat) $("sigJStrat").innerHTML = strat;
-    $("sigJSum").title = `Simulasi: modal awal ${usd(cap)}, risiko ${risk}% dari modal saat itu per posisi, ambil 50% di 2R lalu SL ke entry, sisa ditutup saat tren berubah. Trading plan: maks ${PLAN.pairMax} posisi per pair dan maks ${PLAN.openMax} posisi terbuka; sinyal lain dicatat sebagai Dilewati. Setelah fee 0,04%/sisi. Jam dalam ${tz()}.`;
+    $("sigJSum").title = `Simulasi: modal awal ${usd(cap)}, risiko ${risk}% dari modal saat itu per posisi, ambil 50% di 2R lalu SL ke entry, sisa ditutup saat tren berubah. ${isFinite(PLAN.pairMax) || isFinite(PLAN.openMax) ? `Trading plan: maks ${PLAN.pairMax} posisi per pair dan maks ${PLAN.openMax} posisi terbuka; sinyal lain dicatat sebagai Dilewati. ` : "Semua sinyal dicatat (tanpa batas posisi). "}Setelah fee 0,04%/sisi. Jam dalam ${tz()}.`;
     $("sigJCount").textContent = s.open ? s.open : "";
     $("sigJCount").classList.toggle("hidden", !s.open);
     if (!list.length) { body.innerHTML = `<div class="empty">Belum ada sinyal baru. Yang dicatat hanya entry yang muncul setelah strategi diterapkan (📈 Terapkan), dari pair di chart maupun semua pair. Aturan: ambil 50% di 2R, SL sisa ke entry, sisa ditutup saat tren berubah.</div>`; return; }

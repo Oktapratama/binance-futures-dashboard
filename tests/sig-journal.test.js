@@ -72,26 +72,29 @@ test("byStrategy: WR & total R per strategi + TF", () => {
   assert.equal(g[1].k, "ST|4h"); assert.equal(g[1].n, 0); assert.equal(g[1].wr, null); assert.equal(g[1].open, 1);
 });
 
-test("admit & applyPlan: maks 1 posisi per pair, maks 6 terbuka", () => {
+test("admit & applyPlan: batas opsional (1 per pair, maks 6), default tanpa batas", () => {
+  const P = { pairMax: 1, openMax: 6 };
+  // default (pilihan user): tanpa batas
+  assert.equal(J.applyPlan([{ ...it0, id: "p", sym: "X", entryTime: 1, status: "open" }, { ...it0, id: "q", sym: "X", entryTime: 1, status: "open" }]).filter((x) => x.skip).length, 0);
   const mk = (id, sym, et, o = {}) => ({ ...it0, id, sym, entryTime: et, status: "open", ...o });
   const a = mk("a", "POWERUSDT", 100), b = mk("b", "POWERUSDT", 100);
-  assert.match(J.admit([a], b), /POWERUSDT sudah ada posisi/);
+  assert.match(J.admit([a], b, P), /POWERUSDT sudah ada posisi/);
   // posisi lama sudah tutup sebelum entry baru -> boleh
-  assert.equal(J.admit([mk("c", "POWERUSDT", 50, { status: "closed", exitTime: 90 })], b), null);
+  assert.equal(J.admit([mk("c", "POWERUSDT", 50, { status: "closed", exitTime: 90 })], b, P), null);
   // tutup tepat di waktu entry -> boleh
-  assert.equal(J.admit([mk("c", "POWERUSDT", 50, { status: "closed", exitTime: 100 })], b), null);
+  assert.equal(J.admit([mk("c", "POWERUSDT", 50, { status: "closed", exitTime: 100 })], b, P), null);
   const six = Array.from({ length: 6 }, (_, i) => mk("s" + i, "P" + i, 10));
-  assert.match(J.admit(six, mk("n", "NEWUSDT", 20)), /maks 6/);
-  assert.equal(J.admit(six.slice(0, 5), mk("n", "NEWUSDT", 20)), null);
+  assert.match(J.admit(six, mk("n", "NEWUSDT", 20), P), /maks 6/);
+  assert.equal(J.admit(six.slice(0, 5), mk("n", "NEWUSDT", 20), P), null);
   // yang dilewati tidak dihitung
-  assert.equal(J.admit([mk("x", "POWERUSDT", 10, { skip: "x" })], b), null);
-  const out = J.applyPlan([b, a, mk("d", "BTCUSDT", 120)]);
+  assert.equal(J.admit([mk("x", "POWERUSDT", 10, { skip: "x" })], b, P), null);
+  const out = J.applyPlan([b, a, mk("d", "BTCUSDT", 120)], P);
   assert.equal(out.filter((x) => x.skip).length, 1);
   assert.equal(out.find((x) => x.skip).id, "b"); // urutan id saat waktu sama
   assert.equal(J.outcome(out.find((x) => x.skip)), "skip");
   assert.equal(J.byStrategy(out).reduce((n, g) => n + g.open, 0), 2);
   // catatan susulan yang masuk lebih awal menggeser penandaan (berurutan waktu entry)
-  const late = mk("e", "BTCUSDT", 90), re = J.applyPlan([...out, late]);
+  const late = mk("e", "BTCUSDT", 90), re = J.applyPlan([...out, late], P);
   assert.equal(re.find((x) => x.id === "e").skip, undefined);
   assert.match(re.find((x) => x.id === "d").skip, /BTCUSDT sudah ada posisi/);
 });
