@@ -209,6 +209,13 @@
     return it.tp1 ? `${t1} · ${rest}` : rest;
   }
 
+  // Saran isolated: leverage & margin untuk risiko risk% dari modal saat masuk (posisi terbuka: modal sekarang).
+  function levCell(it, capital, cur, risk, skip) {
+    const m = !skip && LS.plan ? LS.plan(it.entry, it.sl, capital, risk, cur.maxLev || 5) : null;
+    if (!m) return `<span class="r muted">-</span>`;
+    const tip = `Isolated ${m.lev}x · margin ${usd(m.margin)} untuk posisi ${usd(m.notional)} · rugi bila kena SL ±${usd(m.riskUsd)} (${risk}% dari modal ${usd(capital)}) · perkiraan likuidasi ${fp(m.liq)}, jauh di luar SL ${fp(it.sl)}`;
+    return `<span class="r sigj-lev" title="${tip}"><b>${m.lev}x</b> · ${usd(m.margin)}</span>`;
+  }
   function render() {
     const body = $("sigJournal"); if (!body) return;
     const sel = $("sigJFilter"), cur = LS.current() || {}, cap = cur.capital || 1000, risk = cur.riskPct || 1;
@@ -247,7 +254,7 @@
       const e = eq.by[it.id], f = fl[it.id];
       return `<div class="table-row sigj-row${skip ? " skip" : ""}" data-s="${esc(it.sym)}" data-tf="${it.itv}" title="Klik untuk membuka ${esc(it.sym)} ${it.itv}">` +
         `<span title="Waktu masuk (${tz()})">${fmtDate(it.entryTime)} <small class="muted">${tz()}</small></span><span>${esc(it.sym)}</span><span>${it.itv}</span><span>${esc(name(it))}</span>` +
-        `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span><span class="r">${fp(it.entry)}</span>` +
+        `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span><span class="r">${fp(it.entry)}</span>` + levCell(it, e ? e.after - e.pnl : eq.final, cur, risk, skip) +
         `<span><span class="sigj-tag ${o}">${LBL[o]}</span>${it.tp1 && open ? ` <span class="sigj-tag win">TP1 ✓</span>` : ""}</span>` +
         `<span class="sigj-note">${note(it, live)}</span>` +
         `<span class="r ${pct == null ? "" : pct >= 0 ? "up" : "down"}${open ? " muted" : ""}">${pct == null ? "-" : sgn(pct, 2) + "%"}${it.r != null && !open ? ` <span class="muted">${sgn(it.r)}R</span>` : ""}</span>` +
