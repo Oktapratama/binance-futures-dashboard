@@ -58,10 +58,26 @@
     };
   }
 
+  // Statistik per strategi (key + TF): WR = posisi selesai yang untung (termasuk impas setelah TP1), total R bersih fee.
+  function byStrategy(items) {
+    const m = new Map();
+    for (const it of items) {
+      if (it.status === "lost") continue;
+      const k = it.key + "|" + it.itv;
+      if (!m.has(k)) m.set(k, { k, key: it.key, itv: it.itv, list: [] });
+      m.get(k).list.push(it);
+    }
+    return [...m.values()].map((g) => {
+      const s = summary(g.list), done = g.list.filter((x) => x.status === "closed" && x.r != null);
+      const sumR = done.reduce((a, x) => a + x.r, 0);
+      return { k: g.k, key: g.key, itv: g.itv, ...s, sumR, avgR: done.length ? sumR / done.length : null };
+    }).sort((a, b) => b.n - a.n || b.open - a.open);
+  }
+
   // Hanya entry setelah strategi diterapkan (since dalam ms, entryTime dalam detik).
   const afterApply = (entryTime, since) => !!since && entryTime * 1000 >= since;
 
-  const api = { idOf, tp1Price, closeAt, evaluate, outcome, equity, summary, afterApply, TP_R, PART };
+  const api = { idOf, tp1Price, closeAt, evaluate, outcome, equity, summary, byStrategy, afterApply, TP_R, PART };
   B.sigJournal = api;
   if (typeof module !== "undefined") module.exports = api;
   if (!isBrowser || !B.app || !B.liveSignal || !B.liveSignal.apply) return;
@@ -177,6 +193,13 @@
     }
     const nav = eq.final + float, gn = (nav / cap - 1) * 100;
     $("sigJSum").innerHTML = s.n || s.open ? `Modal <b>${usd(cap)}</b> → <b class="${g >= 0 ? "up" : "down"}">${usd(eq.final)}</b> (${sgn(g, 1)}%)${s.open ? ` · dengan posisi terbuka <b class="${gn >= 0 ? "up" : "down"}">${usd(nav)}</b> (${sgn(gn, 1)}%)` : ""} · ${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · TP1 ${s.tp1} · kena SL ${s.sl} · terbuka ${s.open}` : "";
+    const strat = byStrategy(items).map((g) => {
+      const it = items.find((x) => x.key === g.key && x.itv === g.itv), on = filter === g.k;
+      const wr = g.wr == null ? "WR -" : `WR <b class="${g.wr >= 50 ? "up" : g.wr >= 35 ? "" : "down"}">${g.wr.toFixed(0)}%</b> (${g.wins}/${g.n})`;
+      return `<button class="sigj-st${on ? " on" : ""}" data-k="${esc(g.k)}" title="Klik untuk menyaring tabel. Menang = posisi selesai yang untung (termasuk TP1 lalu impas). R setelah fee.">` +
+        `<span>${esc(name(it))} ${g.itv}</span> ${wr}${g.n ? ` · <b class="${g.sumR >= 0 ? "up" : "down"}">${sgn(g.sumR)}R</b>` : ""} · SL ${g.sl}${g.open ? ` · terbuka ${g.open}` : ""}</button>`;
+    }).join("");
+    if ($("sigJStrat").innerHTML !== strat) $("sigJStrat").innerHTML = strat;
     $("sigJSum").title = `Simulasi: modal awal ${usd(cap)}, risiko ${risk}% dari modal saat itu per posisi, ambil 50% di 2R lalu SL ke entry, sisa ditutup saat tren berubah. Setelah fee 0,04%/sisi.`;
     $("sigJCount").textContent = s.open ? s.open : "";
     $("sigJCount").classList.toggle("hidden", !s.open);
@@ -198,6 +221,7 @@
         `<span class="r">${e ? usd(e.after) : "-"}</span></div>`;
     }).join("");
   }
+  $("sigJStrat").addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (!b) return; filter = filter === b.dataset.k ? "all" : b.dataset.k; render(); });
   $("sigJFilter").addEventListener("change", (e) => { filter = e.target.value; render(); });
   $("sigJClear").addEventListener("click", () => { items = items.filter((x) => x.status === "open"); save(); });
   $("sigJournal").addEventListener("click", (e) => { const r = e.target.closest("[data-s]"); if (r) app.open(r.dataset.s, r.dataset.tf); });

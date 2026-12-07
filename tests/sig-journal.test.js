@@ -57,3 +57,17 @@ test("summary & afterApply", () => {
   assert.equal(J.afterApply(1_795_999_999, 1_796_000_000_000), false);
   assert.equal(J.afterApply(1_796_000_000, 0), false);
 });
+
+test("byStrategy: WR & total R per strategi + TF", () => {
+  const mk = (o) => ({ ...it0, ...o });
+  const g = J.byStrategy([
+    mk({ id: "1", key: "DON", itv: "1d", status: "closed", pct: 4, r: 1.5, res: "EXIT" }),
+    mk({ id: "2", key: "DON", itv: "1d", status: "closed", pct: -2, r: -1, res: "SL" }),
+    mk({ id: "3", key: "DON", itv: "1d", status: "open" }),
+    mk({ id: "4", key: "ST", itv: "4h", status: "lost" }),
+    mk({ id: "5", key: "ST", itv: "4h", status: "open" }),
+  ]);
+  assert.equal(g.length, 2);
+  assert.equal(g[0].k, "DON|1d"); assert.equal(g[0].n, 2); assert.equal(g[0].wr, 50); assert.ok(near(g[0].sumR, 0.5)); assert.equal(g[0].open, 1); assert.equal(g[0].sl, 1);
+  assert.equal(g[1].k, "ST|4h"); assert.equal(g[1].n, 0); assert.equal(g[1].wr, null); assert.equal(g[1].open, 1);
+});
