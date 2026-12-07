@@ -28,7 +28,7 @@ select{font-weight:700;font-size:14px}
 
 .grid{display:grid;gap:4px;padding:4px;height:calc(100vh - 58px - 22px);
   grid-template-columns:280px minmax(0,1fr);
-  grid-template-rows:minmax(0,1fr) 240px;
+  grid-template-rows:minmax(0,1fr) var(--bottom-h,240px);
   grid-template-areas:"pairs chart" "pairs liq"}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .pairs{grid-area:pairs}.chart{grid-area:chart}.liq{grid-area:liq}
@@ -497,3 +497,10 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .sigj-strat{display:flex;flex-wrap:wrap;gap:6px;padding:5px 10px;border-bottom:1px solid #1b212b}.sigj-strat:empty{display:none}
 .sigj-st{font:inherit;font-size:11.5px;background:#141a23;border:1px solid #252d3a;border-radius:4px;color:#9aa4b2;font-size:11.5px;padding:3px 8px;cursor:pointer;white-space:nowrap}
 .sigj-st span{color:#d8dee9}.sigj-st:hover{border-color:#3a4558}.sigj-st.on{border-color:#f0b90b;background:#1d1a10}
+.liq{position:relative}
+.bottom-grip{position:absolute;left:0;right:0;top:0;height:6px;cursor:row-resize;z-index:5}
+.bottom-grip::after{content:"";position:absolute;left:50%;top:1px;width:36px;height:3px;margin-left:-18px;border-radius:2px;background:#2c3544;opacity:.7}
+.bottom-grip:hover::after,.resizing-v .bottom-grip::after{background:var(--accent);opacity:1}
+.resizing-v{cursor:row-resize!important;user-select:none}
+.resizing-v *{cursor:row-resize!important}
+@media (max-width:1100px){.bottom-grip{display:none}}
