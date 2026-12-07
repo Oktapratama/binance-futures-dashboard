@@ -2,41 +2,58 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const J = require("../js/sig-journal.js");
 
-const it0 = { id: "x", sym: "BTCUSDT", itv: "4h", key: "ST", params: {}, dir: 1, entry: 100, sl: 95, entryTime: 1000, notional: 200, status: "open" };
+// LONG di 100, SL 95 (risiko 5) -> TP1 (2R) = 110
+const it0 = { id: "x", sym: "BTCUSDT", itv: "4h", key: "ST", params: {}, dir: 1, entry: 100, sl: 95, entryTime: 1000, status: "open" };
+const bar = (time, open, high, low, close) => ({ time, open, high, low, close });
+const near = (a, b) => Math.abs(a - b) < 1e-9;
 
-test("closeWith: profit lewat sinyal keluar -> %, R, $ setelah fee", () => {
-  const c = J.closeWith(it0, { exit: 110, exitTime: 2000, res: "EXIT" });
-  assert.equal(c.status, "closed"); assert.equal(J.outcome(c), "win");
-  assert.ok(Math.abs(c.pct - 10) < 1e-9); assert.ok(Math.abs(c.r - 2) < 1e-9);
-  assert.ok(Math.abs(c.usd - (20 - 200 * 0.0004 * 2.1)) < 1e-9);
+test("tp1Price: 2R dari entry", () => {
+  assert.equal(J.tp1Price(it0), 110);
+  assert.equal(J.tp1Price({ ...it0, dir: -1, sl: 105 }), 90);
 });
 
-test("closeWith: SHORT kena SL -> rugi, label sl", () => {
-  const c = J.closeWith({ ...it0, dir: -1, sl: 105 }, { exit: 105, exitTime: 2000, res: "SL" });
-  assert.ok(Math.abs(c.pct + 5) < 1e-9); assert.ok(Math.abs(c.r + 1) < 1e-9);
-  assert.equal(J.outcome(c), "sl");
+test("TP1 kena -> 50% dikunci, SL sisa ke entry, sisa ditutup saat tren berubah", () => {
+  const bars = [bar(1000, 100, 104, 99, 103), bar(2000, 103, 111, 102, 109), bar(3000, 109, 120, 108, 118), bar(4000, 118, 119, 115, 116)];
+  const open = J.evaluate(it0, bars.slice(0, 3), null);
+  assert.equal(open.status, "open"); assert.deepEqual(open.tp1, { time: 2000, price: 110 });
+  const c = J.evaluate(it0, bars, { exitTime: 4000, exit: 118, res: "EXIT" });
+  assert.equal(c.status, "closed"); assert.equal(c.res, "EXIT"); assert.equal(J.outcome(c), "win");
+  assert.ok(near(c.pct, 0.5 * 10 + 0.5 * 18));
+  const fee = 0.5 * (0.0004 * 210) / 5 + 0.5 * (0.0004 * 218) / 5;
+  assert.ok(near(c.r, 0.5 * 2 + 0.5 * 3.6 - fee));
 });
 
-test("sync: hanya menutup item pair+TF+strategi+entry yang cocok", () => {
-  const other = { ...it0, id: "y", sym: "ETHUSDT" };
-  const r = { status: "ok", last: [{ entryTime: 1000, exit: 90, exitTime: 3000, res: "EXIT" }] };
-  const out = J.sync([it0, other], "BTCUSDT", "4h", "ST", r);
-  assert.equal(out[0].status, "closed"); assert.equal(J.outcome(out[0]), "loss");
-  assert.equal(out[1], other);
-  const still = J.sync([it0], "BTCUSDT", "4h", "ST", { status: "ok", last: [{ entryTime: 1000, exitTime: null }] });
-  assert.equal(still[0].status, "open");
+test("setelah TP1, harga balik ke entry -> impas (BE), tetap profit +1R kotor", () => {
+  const bars = [bar(1000, 100, 104, 99, 103), bar(2000, 103, 111, 102, 109), bar(3000, 109, 109, 99, 100)];
+  const c = J.evaluate(it0, bars, null);
+  assert.equal(c.res, "BE"); assert.equal(c.exit, 100); assert.ok(near(c.pct, 5));
+  assert.equal(J.outcome(c), "win");
 });
 
-test("summary: hanya posisi selesai, WR & total", () => {
-  const a = J.closeWith(it0, { exit: 110, exitTime: 2, res: "EXIT" }), b = J.closeWith({ ...it0, id: "b" }, { exit: 95, exitTime: 2, res: "SL" });
+test("kena SL sebelum TP1 -> rugi penuh ~ -1R, label sl", () => {
+  const bars = [bar(1000, 100, 104, 99, 103), bar(2000, 103, 104, 94, 95)];
+  const c = J.evaluate(it0, bars, null);
+  assert.equal(c.res, "SL"); assert.equal(c.exit, 95); assert.equal(J.outcome(c), "sl");
+  assert.ok(c.r < -1 && c.r > -1.02);
+});
+
+test("SHORT gap melewati SL -> keluar di open (lebih buruk)", () => {
+  const s = { ...it0, dir: -1, sl: 105 };
+  const c = J.evaluate(s, [bar(1000, 100, 101, 99, 100), bar(2000, 107, 108, 106, 107)], null);
+  assert.equal(c.exit, 107); assert.ok(near(c.pct, -7));
+});
+
+test("equity: modal berjalan majemuk, kena SL mengurangi modal", () => {
+  const win = { ...it0, id: "a", status: "closed", r: 2, exitTime: 10 }, loss = { ...it0, id: "b", status: "closed", r: -1, exitTime: 20 };
+  const e = J.equity([loss, win, it0], 1000, 1);
+  assert.ok(near(e.by.a.after, 1020)); assert.ok(near(e.by.b.pnl, -10.2)); assert.ok(near(e.final, 1009.8));
+});
+
+test("summary & afterApply", () => {
+  const a = { ...it0, id: "a", status: "closed", pct: 5, res: "BE", tp1: { time: 1, price: 110 } }, b = { ...it0, id: "b", status: "closed", pct: -5, res: "SL" };
   const s = J.summary([a, b, it0]);
-  assert.equal(s.n, 2); assert.equal(s.wins, 1); assert.equal(s.wr, 50); assert.equal(s.sl, 1); assert.equal(s.open, 1);
-  assert.ok(Math.abs(s.pct - 5) < 1e-9);
-});
-
-test("afterApply: hanya entry setelah strategi diterapkan", () => {
-  const since = 1_796_000_000_000;
-  assert.equal(J.afterApply(1_796_000_000, since), true);
-  assert.equal(J.afterApply(1_795_999_999, since), false);
+  assert.equal(s.n, 2); assert.equal(s.wins, 1); assert.equal(s.wr, 50); assert.equal(s.sl, 1); assert.equal(s.tp1, 1); assert.equal(s.open, 1);
+  assert.equal(J.afterApply(1_796_000_000, 1_796_000_000_000), true);
+  assert.equal(J.afterApply(1_795_999_999, 1_796_000_000_000), false);
   assert.equal(J.afterApply(1_796_000_000, 0), false);
 });

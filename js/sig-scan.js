@@ -68,7 +68,7 @@
       }
       for (const s of strats) {
         const r = LS.state(bars, s.key, s.params), k = sym + "@" + itv + "@" + s.key;
-        if (B.sigJournal && B.sigJournal.record) B.sigJournal.record(sym, itv, s, r); // termasuk entry saat dashboard tertutup
+        if (B.sigJournal && B.sigJournal.record) B.sigJournal.record(sym, itv, s, r, bars); // termasuk entry saat dashboard tertutup
         const fresh = freshEntries(r);
         if (!fresh.length || (alerted[k] || 0) >= r.closedTime) continue;
         alerted[k] = r.closedTime;

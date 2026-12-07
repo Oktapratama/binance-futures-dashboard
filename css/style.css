@@ -483,7 +483,8 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .sig-plan{color:#9aa4b2;cursor:help}.sig-plan b{color:#eaecef;font-weight:600}
 .sig-prev{color:#7c8696}
 /* Rekap sinyal (tab 📈 Sinyal) */
-.sigj-row{display:grid;grid-template-columns:90px 100px 36px minmax(0,1.2fr) 52px 1fr 1fr 150px 110px 80px;gap:8px;align-items:center}
+.sigj-row{display:grid;grid-template-columns:82px 96px 30px minmax(0,130px) 48px 90px 120px minmax(0,1fr) 110px 76px 86px;gap:8px;align-items:center}
+.sigj-note{font-size:11px;color:#9aa4b2;white-space:normal;line-height:1.35}
 #sigJournal .sigj-row{padding:3px 10px;border-bottom:1px solid #1b212b;cursor:pointer}
 #sigJournal .sigj-row:hover{background:#161b23}
 .sigj-tag{font-size:11px;border-radius:8px;padding:0 6px;border:1px solid}
@@ -492,3 +493,4 @@ select.sm{font-size:12px;font-weight:400;padding:3px 4px}
 .sigj-tag.lost{color:#7c8696;border-color:#7c8696}
 #sigJCount{background:var(--accent);color:#111}
 .btabs button{white-space:nowrap}.btab-tools{min-width:0}#sigJSum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sigj-sum{padding:4px 10px;font-size:12px;color:#9aa4b2;border-bottom:1px solid #1b212b}.sigj-sum:empty{display:none}.sigj-sum b{font-size:13px}

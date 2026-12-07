@@ -131,7 +131,6 @@
           <button id="wLogClear" class="btn">Bersihkan</button>
         </div>
         <div class="btab-tools hidden" data-for="signals">
-          <span id="sigJSum" class="muted"></span>
           <select id="sigJFilter" class="sm"></select>
           <button id="sigJClear" class="btn" title="Hapus posisi yang sudah selesai (posisi terbuka tetap)">Bersihkan</button>
         </div>
@@ -152,7 +151,8 @@
       </div>
 
       <div id="bSignals" class="tab-body hidden" data-bbody="signals">
-        <div class="table-head sigj-row"><span>Entry</span><span>Pair</span><span>TF</span><span>Strategi</span><span>Arah</span><span class="r">Harga masuk</span><span class="r">Keluar</span><span>Hasil</span><span class="r">%</span><span class="r">≈ $</span></div>
+        <div id="sigJSum" class="sigj-sum"></div>
+        <div class="table-head sigj-row"><span>Entry</span><span>Pair</span><span>TF</span><span>Strategi</span><span>Arah</span><span class="r">Harga masuk</span><span>Hasil</span><span>Catatan</span><span class="r">Total</span><span class="r">P/L</span><span class="r">Modal</span></div>
         <div id="sigJournal" class="scroll"><div class="empty">Belum ada sinyal tercatat.</div></div>
       </div>
 

@@ -1,8 +1,8 @@
 /* Rekap sinyal strategi (tab "📈 Sinyal" di panel bawah).
-   Setiap posisi yang dilihat dashboard sejak strategi diterapkan dicatat: pair di chart (posisi terbuka & entry baru)
-   dan entry dari alert semua pair. Posisi terbuka dipantau sampai keluar: hasilnya Profit / Loss (sinyal keluar)
-   atau Kena SL, dengan % gerak harga, R, dan perkiraan $ (ukuran posisi saran: risiko % modal, setelah fee 0,04%/sisi).
-   Pair di chart ditutup langsung dari perhitungan chart; pair lain dicek ulang tiap 10 menit lewat B.klines.
+   Hanya entry setelah strategi diterapkan yang dicatat (pair di chart & pindai semua pair, termasuk yang terjadi saat
+   dashboard tertutup). Aturan kelola posisi: ambil 50% di 2R, geser SL sisa ke entry, sisa ditutup saat tren berubah
+   (sinyal keluar / arah berlawanan dari strategi) atau kena SL. Modal berjalan disimulasikan dari modal awal
+   (risiko % dari modal saat itu, setelah fee 0,04%/sisi). Pair di chart dihitung langsung; pair lain dicek tiap 5 menit.
    Disimpan di bft_sig_journal (maks 500 baris). */
 (() => {
   "use strict";
@@ -10,39 +10,58 @@
   const B = typeof window !== "undefined" ? (window.BFT = window.BFT || {}) : {};
   const FEE = 0.0004, MAX = 500;
 
+  const TP_R = 2, PART = 0.5; // aturan kelola posisi: ambil 50% di 2R, lalu SL sisa digeser ke harga entry
   const idOf = (x) => `${x.sym}@${x.itv}@${x.key}@${x.entryTime}`;
-  // Tutup item dari posisi mesin { exit, exitTime, res }.
-  function closeWith(item, p) {
-    const pct = ((p.exit - item.entry) / item.entry) * item.dir * 100;
-    const risk = Math.abs(item.entry - item.sl);
-    const usd = item.notional ? (item.notional * pct) / 100 - item.notional * FEE * (1 + p.exit / item.entry) : null;
-    return { ...item, status: "closed", exit: p.exit, exitTime: p.exitTime, res: p.res, pct, r: risk > 0 ? ((p.exit - item.entry) * item.dir) / risk : null, usd };
+  const tp1Price = (it) => it.entry + it.dir * TP_R * Math.abs(it.entry - it.sl);
+
+  // Tutup posisi. Hasil gabungan dua bagian bila TP1 sudah kena: 50% di TP1 + 50% di harga keluar.
+  // pct = gerak harga tertimbang; r = R bersih setelah fee 0,04%/sisi.
+  function closeAt(it, tp1, exit, exitTime, res) {
+    const risk = Math.abs(it.entry - it.sl), legs = tp1 ? [[PART, tp1.price], [1 - PART, exit]] : [[1, exit]];
+    const pct = legs.reduce((a, [w, px]) => a + (w * (px - it.entry) / it.entry) * it.dir * 100, 0);
+    const r = risk > 0 ? legs.reduce((a, [w, px]) => a + w * (((px - it.entry) * it.dir) / risk - (FEE * (it.entry + px)) / risk), 0) : null;
+    return { ...it, status: "closed", tp1, exit, exitTime, res, pct, r };
   }
-  // Cocokkan item terbuka dengan hasil state() pair+TF+strategi yang sama. Mengembalikan daftar baru (tidak mengubah input).
-  function sync(items, sym, itv, key, r) {
-    if (!r || r.status !== "ok") return items;
-    return items.map((it) => {
-      if (it.status !== "open" || it.sym !== sym || it.itv !== itv || it.key !== key) return it;
-      const p = r.last.find((x) => x.entryTime === it.entryTime);
-      return p && p.exitTime ? closeWith(it, p) : it;
-    });
+  // Putar ulang posisi di candle: SL (sebelum TP1 = SL awal, sesudah TP1 = harga entry), TP1 di 2R (50%),
+  // dan sisa ditutup saat strategi memberi sinyal keluar / arah berlawanan (p.res "EXIT", keluar di open candle p.exitTime).
+  // Dalam satu candle SL dicek lebih dulu (konservatif). p: posisi mesin dari state().last, atau null.
+  function evaluate(it, bars, p) {
+    if (it.status !== "open") return it;
+    const i0 = bars.findIndex((b) => b.time === it.entryTime);
+    if (i0 < 0) return it;
+    const d = it.dir, tp = tp1Price(it), exitT = p && p.exitTime && p.res === "EXIT" ? p.exitTime : null;
+    let tp1 = it.tp1 || null, stop = tp1 ? it.entry : it.sl;
+    for (let i = i0; i < bars.length; i++) {
+      const b = bars[i];
+      if (exitT != null && b.time >= exitT) return closeAt(it, tp1, p.exit, exitT, "EXIT");
+      if (d === 1 ? b.low <= stop : b.high >= stop) return closeAt(it, tp1, d === 1 ? Math.min(b.open, stop) : Math.max(b.open, stop), b.time, tp1 ? "BE" : "SL");
+      if (!tp1 && (d === 1 ? b.high >= tp : b.low <= tp)) { tp1 = { time: b.time, price: d === 1 ? Math.max(b.open, tp) : Math.min(b.open, tp) }; stop = it.entry; }
+    }
+    return tp1 && !it.tp1 ? { ...it, tp1 } : it;
   }
-  // Label hasil untuk tampilan.
+  // Label hasil.
   const outcome = (it) => (it.status === "open" ? "open" : it.status === "lost" ? "lost" : it.res === "SL" ? "sl" : it.pct > 0 ? "win" : "loss");
-  // Ringkasan: hanya posisi selesai.
+  // Modal berjalan: posisi selesai diurut waktu keluar, tiap posisi mempertaruhkan riskPct% dari modal saat itu (bunga majemuk).
+  function equity(items, capital, riskPct) {
+    let eq = capital; const by = {};
+    for (const it of items.filter((x) => x.status === "closed" && x.r != null).sort((a, b) => a.exitTime - b.exitTime)) {
+      const pnl = it.r * eq * riskPct / 100; eq += pnl; by[it.id] = { pnl, after: eq };
+    }
+    return { start: capital, final: eq, by };
+  }
   function summary(items) {
     const done = items.filter((x) => x.status === "closed"), win = done.filter((x) => x.pct > 0);
     return {
       n: done.length, wins: win.length, wr: done.length ? (win.length / done.length) * 100 : null,
-      sl: done.filter((x) => x.res === "SL").length, pct: done.reduce((a, x) => a + x.pct, 0),
-      usd: done.reduce((a, x) => a + (x.usd || 0), 0), open: items.filter((x) => x.status === "open").length,
+      sl: done.filter((x) => x.res === "SL").length, tp1: items.filter((x) => x.tp1).length,
+      open: items.filter((x) => x.status === "open").length,
     };
   }
 
   // Hanya entry setelah strategi diterapkan (since dalam ms, entryTime dalam detik).
   const afterApply = (entryTime, since) => !!since && entryTime * 1000 >= since;
 
-  const api = { idOf, closeWith, sync, outcome, summary, afterApply };
+  const api = { idOf, tp1Price, closeAt, evaluate, outcome, equity, summary, afterApply, TP_R, PART };
   B.sigJournal = api;
   if (typeof module !== "undefined") module.exports = api;
   if (!isBrowser || !B.app || !B.liveSignal || !B.liveSignal.apply) return;
@@ -57,30 +76,43 @@
   { const n = items.length; items = items.filter((x) => afterApply(x.entryTime, sinceOf(x.key, x.itv)) || !sinceOf(x.key, x.itv) && x.status !== "open"); if (items.length !== n) B.store.set("sig_journal", items); }
   const save = () => { if (items.length > MAX) items = items.slice(0, MAX); B.store.set("sig_journal", items); render(); };
 
-  // Catat posisi (dipanggil live-signal & sig-scan). x: { sym, itv, key, params, dir, entry, sl, entryTime }.
+  const SEC = (B.ta && B.ta.SEC) || { "1h": 3600, "4h": 14400, "1d": 86400 };
+  const has = (id) => items.some((x) => x.id === id);
+
+  // Catat posisi baru (entry setelah strategi diterapkan). x: { sym, itv, key, params, dir, entry, sl, entryTime }.
   function add(x) {
     const id = idOf(x);
-    if (!afterApply(x.entryTime, sinceOf(x.key, x.itv)) || items.some((it) => it.id === id)) return;
-    const cur = LS.current() || {}, m = LS.plan(x.entry, x.sl, cur.capital || 1000, cur.riskPct || 1, cur.maxLev || 5);
-    items.unshift({ id, sym: x.sym, itv: x.itv, key: x.key, params: { ...(x.params || {}) }, dir: x.dir, entry: x.entry, sl: x.sl, entryTime: x.entryTime,
-      notional: m ? m.notional : null, lev: m ? m.lev : null, status: "open", at: Date.now() });
-    save();
+    if (!afterApply(x.entryTime, sinceOf(x.key, x.itv)) || has(id)) return false;
+    items.unshift({ id, sym: x.sym, itv: x.itv, key: x.key, params: { ...(x.params || {}) }, dir: x.dir, entry: x.entry, sl: x.sl, entryTime: x.entryTime, status: "open", at: Date.now() });
+    return true;
   }
-  // Catat semua posisi (terbuka maupun sudah selesai) yang entry-nya setelah strategi diterapkan, lalu tutup yang sudah keluar.
-  // Dipakai chart & pindai semua pair, jadi entry yang terjadi saat dashboard tertutup ikut tercatat saat dibuka lagi.
-  function record(sym, itv, strat, r) {
-    if (!r || r.status !== "ok") return;
+  // Alert TP1 / tutup posisi; kejadian lama (saat dashboard tertutup) hanya dicatat tanpa bunyi.
+  function notify(before, after) {
+    if (!B.alerts) return;
+    const fresh = (t) => t >= Date.now() / 1000 - 2 * (SEC[after.itv] || 3600);
+    const title = `${name(after)} · ${after.itv}`, side = after.dir === 1 ? "LONG" : "SHORT";
+    if (after.tp1 && !before.tp1 && fresh(after.tp1.time))
+      B.alerts.fire({ kind: "up", title: `TP1 ${title}`, body: `${after.sym} ${side}: ambil 50% di ${app.fmtPrice(after.tp1.price)} (2R), geser SL ke entry ${app.fmtPrice(after.entry)}`, sym: after.sym, tf: after.itv });
+    if (after.status === "closed" && before.status === "open" && fresh(after.exitTime))
+      B.alerts.fire({ kind: after.pct > 0 ? "up" : "down", title: `Tutup ${title}`, body: `${after.sym} tutup ${side} (${reason(after)}) di ${app.fmtPrice(after.exit)} · total ${sgn(after.pct, 2)}%`, sym: after.sym, tf: after.itv });
+  }
+  // Dipakai chart, pindai semua pair & cek berkala: catat entry baru lalu putar ulang posisi terbuka di candle.
+  function record(sym, itv, strat, r, bars) {
+    if (!r || r.status !== "ok" || !bars || !bars.length) return;
+    let changed = false;
     const since = sinceOf(strat.key, itv);
-    for (const p of r.last) if (afterApply(p.entryTime, since)) add({ sym, itv, key: strat.key, params: strat.params, dir: p.dir, entry: p.entry, sl: p.sl, entryTime: p.entryTime });
-    syncState(sym, itv, strat.key, r);
-  }
-  function syncState(sym, itv, key, r) {
-    const before = items;
-    items = sync(items, sym, itv, key, r);
-    if (items.some((x, i) => x !== before[i])) save();
+    for (const p of r.last) if (afterApply(p.entryTime, since)) changed = add({ sym, itv, key: strat.key, params: strat.params, dir: p.dir, entry: p.entry, sl: p.sl, entryTime: p.entryTime }) || changed;
+    items = items.map((it) => {
+      if (it.status !== "open" || it.sym !== sym || it.itv !== itv || it.key !== strat.key) return it;
+      if (it.entryTime < bars[0].time) { changed = true; return { ...it, status: "lost" }; }
+      const nx = evaluate(it, bars, r.last.find((x) => x.entryTime === it.entryTime) || null);
+      if (nx !== it) { changed = true; notify(it, nx); }
+      return nx;
+    });
+    if (changed) save();
   }
 
-  // Pair lain: cek ulang posisi terbuka tiap 10 menit.
+  // Pair lain: cek ulang posisi terbuka tiap 5 menit (TP1, SL, sinyal keluar).
   let busy = false;
   async function resolve() {
     if (busy || !B.klines) return;
@@ -88,60 +120,79 @@
     try {
       const groups = new Map();
       for (const it of items) if (it.status === "open" && !(it.sym === app.getSymbol() && it.itv === app.getInterval())) {
-        const k = it.sym + "@" + it.itv; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it);
+        const k = it.sym + "@" + it.itv; if (!groups.has(k)) groups.set(k, new Map()); groups.get(k).set(it.key, it.params);
       }
-      for (const [k, list] of groups) {
+      for (const [k, strats] of groups) {
         const [sym, itv] = k.split("@");
         let bars;
         try { bars = await B.klines.fetch(sym, itv, 499); } catch (e) { if (e.rate) break; continue; }
-        for (const it of list) {
-          if (bars.length && it.entryTime < bars[0].time) { items = items.map((x) => (x.id === it.id ? { ...x, status: "lost" } : x)); continue; }
-          items = sync(items, sym, itv, it.key, LS.state(bars, it.key, it.params));
-        }
+        for (const [key, params] of strats) record(sym, itv, { key, params }, LS.state(bars, key, params), bars);
         await new Promise((r) => setTimeout(r, 300));
       }
-      save();
     } finally { busy = false; }
   }
-  setInterval(resolve, 10 * 60e3);
+  setInterval(resolve, 5 * 60e3);
   setTimeout(resolve, 20e3);
 
   // ---- tab ----
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const name = (it) => (B.btStrats ? B.btStrats.label(it.key, it.params) : it.key);
-  const sgn = (v, d = 1) => (v > 0 ? "+" : "") + v.toFixed(d);
-  const usd = (v) => (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(2);
+  function name(it) { return B.btStrats ? B.btStrats.label(it.key, it.params) : it.key; }
+  function sgn(v, d = 1) { return (v > 0 ? "+" : "") + v.toFixed(d); }
+  const usd = (v) => (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function fmtDate(t) {
     const d = new Date(t * 1000), p = (x) => String(x).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
+  function reason(it) { return it.res === "SL" ? "kena SL" : it.res === "BE" ? "kena SL di entry (impas)" : it.dir === 1 ? "tren berubah: sinyal bearish" : "tren berubah: sinyal bullish"; }
   const LBL = { open: "Terbuka", win: "Profit", loss: "Loss", sl: "Kena SL", lost: "Tak terlacak" };
+  const movePct = (it, px) => ((px - it.entry) / it.entry) * it.dir * 100;
+  const fp = (x) => app.fmtPrice(x);
+
+  function note(it, live) {
+    const t1 = it.tp1 ? `TP1 50% ✓ ${fmtDate(it.tp1.time)} di ${fp(it.tp1.price)} (${sgn(movePct(it, it.tp1.price), 2)}%)` : "";
+    if (it.status === "open") {
+      return it.tp1 ? `${t1} · sisa 50% jalan, SL di entry ${fp(it.entry)}` : `TP1 (50%) di ${fp(tp1Price(it))} · SL ${fp(it.sl)}${live != null ? ` · berjalan ${sgn(live, 2)}%` : ""}`;
+    }
+    if (it.status === "lost") return "Candle sudah di luar jangkauan data, tidak bisa dilacak.";
+    const rest = `${it.tp1 ? "sisa 50% " : ""}ditutup ${fmtDate(it.exitTime)}: ${reason(it)} di ${fp(it.exit)} (${sgn(movePct(it, it.exit), 2)}%)`;
+    return it.tp1 ? `${t1} · ${rest}` : rest;
+  }
 
   function render() {
     const body = $("sigJournal"); if (!body) return;
-    const sel = $("sigJFilter");
+    const sel = $("sigJFilter"), cur = LS.current() || {}, cap = cur.capital || 1000, risk = cur.riskPct || 1;
     const keys = [...new Set(items.map((x) => x.key + "|" + x.itv))];
     const opts = `<option value="all">Semua strategi</option>` + keys.map((k) => { const [key, itv] = k.split("|"), it = items.find((x) => x.key === key && x.itv === itv); return `<option value="${k}"${filter === k ? " selected" : ""}>${esc(name(it))} ${itv}</option>`; }).join("");
     if (sel.innerHTML !== opts) sel.innerHTML = opts;
     if (filter !== "all" && !keys.includes(filter)) filter = "all";
     const list = filter === "all" ? items : items.filter((x) => x.key + "|" + x.itv === filter);
-    const s = summary(list);
-    $("sigJSum").innerHTML = s.n || s.open ? `${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · kena SL ${s.sl} · total <b class="${s.pct >= 0 ? "up" : "down"}">${sgn(s.pct)}%</b> ≈ <b class="${s.usd >= 0 ? "up" : "down"}">${usd(s.usd)}</b> · terbuka ${s.open}` : "";
+    const s = summary(list), eq = equity(list, cap, risk), g = (eq.final / cap - 1) * 100;
+    // Nilai akun bila posisi terbuka ditutup sekarang (harga live), risiko tiap posisi = risk% dari modal saat ini.
+    let float = 0;
+    for (const it of list) if (it.status === "open") {
+      const p = app.getPairs().get(it.sym), rk = Math.abs(it.entry - it.sl); if (!p || !p.price || !(rk > 0)) continue;
+      const rr = (px) => ((px - it.entry) * it.dir) / rk;
+      float += (it.tp1 ? PART * rr(it.tp1.price) + (1 - PART) * rr(p.price) : rr(p.price)) * eq.final * risk / 100;
+    }
+    const nav = eq.final + float, gn = (nav / cap - 1) * 100;
+    $("sigJSum").innerHTML = s.n || s.open ? `Modal <b>${usd(cap)}</b> → <b class="${g >= 0 ? "up" : "down"}">${usd(eq.final)}</b> (${sgn(g, 1)}%)${s.open ? ` · dengan posisi terbuka <b class="${gn >= 0 ? "up" : "down"}">${usd(nav)}</b> (${sgn(gn, 1)}%)` : ""} · ${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · TP1 ${s.tp1} · kena SL ${s.sl} · terbuka ${s.open}` : "";
+    $("sigJSum").title = `Simulasi: modal awal ${usd(cap)}, risiko ${risk}% dari modal saat itu per posisi, ambil 50% di 2R lalu SL ke entry, sisa ditutup saat tren berubah. Setelah fee 0,04%/sisi.`;
     $("sigJCount").textContent = s.open ? s.open : "";
     $("sigJCount").classList.toggle("hidden", !s.open);
-    if (!list.length) { body.innerHTML = `<div class="empty">Belum ada sinyal baru. Yang dicatat hanya entry yang muncul setelah strategi diterapkan (📈 Terapkan), dari pair di chart maupun semua pair. Posisi lama yang masih terbuka ada di daftar chip 📈 di chart.</div>`; return; }
+    if (!list.length) { body.innerHTML = `<div class="empty">Belum ada sinyal baru. Yang dicatat hanya entry yang muncul setelah strategi diterapkan (📈 Terapkan), dari pair di chart maupun semua pair. Aturan: ambil 50% di 2R, SL sisa ke entry, sisa ditutup saat tren berubah.</div>`; return; }
     body.innerHTML = list.map((it) => {
-      const o = outcome(it), L = it.dir === 1;
-      let pct = it.pct, cls = "";
-      if (o === "open") { const p = app.getPairs().get(it.sym); pct = p && p.price ? ((p.price - it.entry) / it.entry) * it.dir * 100 : null; cls = "muted"; }
-      const usdV = o === "open" ? (pct != null && it.notional ? (it.notional * pct) / 100 : null) : it.usd;
+      const o = outcome(it), L = it.dir === 1, open = o === "open";
+      let pct = it.pct, live = null;
+      if (open) { const p = app.getPairs().get(it.sym); if (p && p.price) { live = movePct(it, p.price); pct = it.tp1 ? PART * movePct(it, it.tp1.price) + (1 - PART) * live : live; } else pct = null; }
+      const e = eq.by[it.id];
       return `<div class="table-row sigj-row" data-s="${esc(it.sym)}" data-tf="${it.itv}" title="Klik untuk membuka ${esc(it.sym)} ${it.itv}">` +
         `<span>${fmtDate(it.entryTime)}</span><span>${esc(it.sym)}</span><span>${it.itv}</span><span>${esc(name(it))}</span>` +
-        `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span>` +
-        `<span class="r">${app.fmtPrice(it.entry)}</span><span class="r">${it.exit != null ? app.fmtPrice(it.exit) : `<span class="muted">SL ${app.fmtPrice(it.sl)}</span>`}</span>` +
-        `<span><span class="sigj-tag ${o}">${LBL[o]}</span>${it.exitTime ? ` <span class="muted">${fmtDate(it.exitTime)}</span>` : ""}</span>` +
-        `<span class="r ${pct == null ? "" : pct >= 0 ? "up" : "down"} ${cls}">${pct == null ? "-" : sgn(pct, 2) + "%"}${it.r != null && o !== "open" ? ` <span class="muted">${sgn(it.r)}R</span>` : ""}</span>` +
-        `<span class="r ${usdV == null ? "" : usdV >= 0 ? "up" : "down"} ${cls}">${usdV == null ? "-" : usd(usdV)}</span></div>`;
+        `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span><span class="r">${fp(it.entry)}</span>` +
+        `<span><span class="sigj-tag ${o}">${LBL[o]}</span>${it.tp1 && open ? ` <span class="sigj-tag win">TP1 ✓</span>` : ""}</span>` +
+        `<span class="sigj-note">${note(it, live)}</span>` +
+        `<span class="r ${pct == null ? "" : pct >= 0 ? "up" : "down"}${open ? " muted" : ""}">${pct == null ? "-" : sgn(pct, 2) + "%"}${it.r != null && !open ? ` <span class="muted">${sgn(it.r)}R</span>` : ""}</span>` +
+        `<span class="r ${e ? (e.pnl >= 0 ? "up" : "down") : ""}">${e ? usd(e.pnl) : "-"}</span>` +
+        `<span class="r">${e ? usd(e.after) : "-"}</span></div>`;
     }).join("");
   }
   $("sigJFilter").addEventListener("change", (e) => { filter = e.target.value; render(); });
@@ -150,6 +201,6 @@
   B.on("btab", (t) => { if (t === "signals") render(); });
   setInterval(() => { if (!$("bSignals").classList.contains("hidden") && items.some((x) => x.status === "open")) render(); }, 5000);
 
-  Object.assign(api, { add, record, syncState, resolve, items: () => items.slice(), render });
+  Object.assign(api, { add, record, resolve, has, find: (id) => items.find((x) => x.id === id), items: () => items.slice(), render });
   render();
 })();

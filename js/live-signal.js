@@ -142,7 +142,7 @@
     const r = state(bars, s.key, s.params, src === "chart" ? opts : null);
     res[s.key] = { ...r, src };
     const J = B.sigJournal;
-    if (J && J.record) J.record(sym, s.itv, s, r);
+    if (J && J.record) J.record(sym, s.itv, s, r, bars);
     if (opts && opts.alert) alertNew(s, r);
   }
   async function fetchTf(itv, alert) {
@@ -184,6 +184,12 @@
     const pct = ((p.exit - p.entry) / p.entry) * p.dir * 100;
     return ` <span class="sig-prev" title="Posisi sebelumnya: ${fmtDate(p.entryTime)} → ${fmtDate(p.exitTime)}, masuk ${fmtP(p.entry)}, keluar ${fmtP(p.exit)}">· sebelumnya: ${p.dir === 1 ? "LONG" : "SHORT"} <span class="${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%</span>${p.res === "SL" ? " (SL)" : ""}</span>`;
   }
+  // Target TP1 (50% di 2R) dan apakah sudah kena (dari tab Sinyal bila posisi ini tercatat).
+  function tpInfo(s, r) {
+    const p = r.pos, price = p.entry + p.dir * 2 * Math.abs(p.entry - p.sl);
+    const it = B.sigJournal && B.sigJournal.find ? B.sigJournal.find(`${app.getSymbol()}@${s.itv}@${s.key}@${p.entryTime}`) : null;
+    return { price, hit: !!(it && it.tp1) };
+  }
   function rowText(s, r) {
     if (!r || r.status === "load") return `<span class="muted">memuat…</span>`;
     if (r.status === "err") return `<span class="sig-warn">gagal ambil candle ${s.itv}, dicoba lagi</span>`;
@@ -191,7 +197,9 @@
     if (!r.pos) return `<span class="muted">netral · tunggu sinyal</span>${prevText(r)}`;
     const L = r.pos.dir === 1, m = plan(r.pos.entry, r.pos.sl, cur.capital, cur.riskPct, cur.maxLev);
     const tip = m ? `Isolated ${m.lev}x: margin ${usd(m.margin)} untuk posisi ${usd(m.notional)}. Rugi bila kena SL ±${usd(m.riskUsd)} (${cur.riskPct}% modal). Perkiraan likuidasi ${fmtP(m.liq)}, jauh di luar SL ${fmtP(r.pos.sl)}.` : "";
-    return `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span> <span class="muted">${fmtDate(r.pos.entryTime)}</span> · ${fmtP(r.pos.entry)} · SL ${fmtP(r.pos.sl)}` +
+    const t = tpInfo(s, r);
+    return `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span> <span class="muted">${fmtDate(r.pos.entryTime)}</span> · ${fmtP(r.pos.entry)} · SL ${fmtP(t.hit ? r.pos.entry : r.pos.sl)}` +
+      (t.hit ? ` · <span class="up" title="TP1 50% kena di ${fmtP(t.price)}, SL sisa digeser ke entry">TP1 ✓</span>` : ` · <span title="Ambil 50% di 2R, lalu geser SL ke entry">TP1 ${fmtP(t.price)}</span>`) +
       (m ? ` · <span class="sig-plan" title="${tip}">posisi ${usd(m.notional)} · <b>${m.lev}x</b> · margin <b>${usd(m.margin)}</b></span>` : "") + prevText(r);
   }
   // Ringkasan modal untuk semua posisi terbuka: margin terpakai & total risiko.
@@ -217,7 +225,9 @@
         if (B.markers) B.markers.set("signal", mk);
         if (r.pos) {
           lines.push(app.candles.createPriceLine({ price: r.pos.entry, color: "rgba(138,148,166,.7)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "" }));
-          lines.push(app.candles.createPriceLine({ price: r.pos.sl, color: "rgba(246,70,93,.7)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "SL" }));
+          const t = tpInfo(f, r);
+          lines.push(app.candles.createPriceLine({ price: t.hit ? r.pos.entry : r.pos.sl, color: "rgba(246,70,93,.7)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: t.hit ? "SL (entry)" : "SL" }));
+          if (!t.hit) lines.push(app.candles.createPriceLine({ price: t.price, color: "rgba(14,203,129,.6)", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "TP1 50%" }));
         }
       }
     }
@@ -247,7 +257,8 @@
     const title = `Sinyal ${nameOf(s)} · ${s.itv}`;
     let fired = false;
     for (const p of r.last) {
-      if (p.exitSigTime === r.closedTime) {
+      // posisi yang dicatat di tab Sinyal sudah diberi alert "Tutup" sendiri (aturan 50% di 2R)
+      if (p.exitSigTime === r.closedTime && !(B.sigJournal && B.sigJournal.has && B.sigJournal.has(`${sym}@${s.itv}@${s.key}@${p.entryTime}`))) {
         B.alerts.fire({ kind: "info", title, body: `${sym} keluar ${p.dir === 1 ? "LONG" : "SHORT"} (${p.res === "SL" ? "kena SL" : "sinyal keluar"}) di ${fmtP(p.exit)}`, sym, tf: s.itv });
         fired = true;
       }
