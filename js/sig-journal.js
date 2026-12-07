@@ -168,11 +168,12 @@
     const list = filter === "all" ? items : items.filter((x) => x.key + "|" + x.itv === filter);
     const s = summary(list), eq = equity(list, cap, risk), g = (eq.final / cap - 1) * 100;
     // Nilai akun bila posisi terbuka ditutup sekarang (harga live), risiko tiap posisi = risk% dari modal saat ini.
-    let float = 0;
+    let float = 0; const fl = {};
     for (const it of list) if (it.status === "open") {
       const p = app.getPairs().get(it.sym), rk = Math.abs(it.entry - it.sl); if (!p || !p.price || !(rk > 0)) continue;
       const rr = (px) => ((px - it.entry) * it.dir) / rk;
-      float += (it.tp1 ? PART * rr(it.tp1.price) + (1 - PART) * rr(p.price) : rr(p.price)) * eq.final * risk / 100;
+      const v = (it.tp1 ? PART * rr(it.tp1.price) + (1 - PART) * rr(p.price) : rr(p.price)) * eq.final * risk / 100;
+      fl[it.id] = v; float += v;
     }
     const nav = eq.final + float, gn = (nav / cap - 1) * 100;
     $("sigJSum").innerHTML = s.n || s.open ? `Modal <b>${usd(cap)}</b> → <b class="${g >= 0 ? "up" : "down"}">${usd(eq.final)}</b> (${sgn(g, 1)}%)${s.open ? ` · dengan posisi terbuka <b class="${gn >= 0 ? "up" : "down"}">${usd(nav)}</b> (${sgn(gn, 1)}%)` : ""} · ${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · TP1 ${s.tp1} · kena SL ${s.sl} · terbuka ${s.open}` : "";
@@ -184,14 +185,16 @@
       const o = outcome(it), L = it.dir === 1, open = o === "open";
       let pct = it.pct, live = null;
       if (open) { const p = app.getPairs().get(it.sym); if (p && p.price) { live = movePct(it, p.price); pct = it.tp1 ? PART * movePct(it, it.tp1.price) + (1 - PART) * live : live; } else pct = null; }
-      const e = eq.by[it.id];
+      const e = eq.by[it.id], f = fl[it.id];
       return `<div class="table-row sigj-row" data-s="${esc(it.sym)}" data-tf="${it.itv}" title="Klik untuk membuka ${esc(it.sym)} ${it.itv}">` +
         `<span>${fmtDate(it.entryTime)}</span><span>${esc(it.sym)}</span><span>${it.itv}</span><span>${esc(name(it))}</span>` +
         `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span><span class="r">${fp(it.entry)}</span>` +
         `<span><span class="sigj-tag ${o}">${LBL[o]}</span>${it.tp1 && open ? ` <span class="sigj-tag win">TP1 ✓</span>` : ""}</span>` +
         `<span class="sigj-note">${note(it, live)}</span>` +
         `<span class="r ${pct == null ? "" : pct >= 0 ? "up" : "down"}${open ? " muted" : ""}">${pct == null ? "-" : sgn(pct, 2) + "%"}${it.r != null && !open ? ` <span class="muted">${sgn(it.r)}R</span>` : ""}</span>` +
-        `<span class="r ${e ? (e.pnl >= 0 ? "up" : "down") : ""}">${e ? usd(e.pnl) : "-"}</span>` +
+        (e ? `<span class="r ${e.pnl >= 0 ? "up" : "down"}">${usd(e.pnl)}</span>`
+          : f != null ? `<span class="r ${f >= 0 ? "up" : "down"}" title="P/L berjalan bila ditutup sekarang (belum termasuk fee)">${f >= 0 ? "+" : "−"}${usd(Math.abs(f))}</span>`
+          : `<span class="r">-</span>`) +
         `<span class="r">${e ? usd(e.after) : "-"}</span></div>`;
     }).join("");
   }
