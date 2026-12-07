@@ -76,7 +76,8 @@
         st.found++;
         const name = (B.btStrats ? B.btStrats.label(s.key, s.params) : s.key) + " · " + itv;
         for (const p of fresh) {
-          B.alerts && B.alerts.fire({ kind: p.dir === 1 ? "up" : "down", title: `Sinyal ${name}`, body: `${sym} ${p.dir === 1 ? "LONG" : "SHORT"} di ${app.fmtPrice(p.entry)}, SL ${app.fmtPrice(p.sl)}`, sym, tf: itv });
+          const tx = B.sigJournal && B.sigJournal.entryText ? B.sigJournal.entryText(sym, itv, s.key, p) : { at: "", skip: null };
+          B.alerts && B.alerts.fire({ kind: tx.skip ? "info" : p.dir === 1 ? "up" : "down", title: `Sinyal ${name}`, body: `${tx.at ? tx.at + " · " : ""}${sym} ${p.dir === 1 ? "LONG" : "SHORT"} di ${app.fmtPrice(p.entry)}, SL ${app.fmtPrice(p.sl)}${tx.skip ? ` · DILEWATI (trading plan): ${tx.skip}` : ""}`, sym, tf: itv });
         }
       }
       if (B.klines.lastUsedWeight > 1800) await sleep(15000);

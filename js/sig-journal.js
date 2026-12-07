@@ -40,7 +40,7 @@
     return tp1 && !it.tp1 ? { ...it, tp1 } : it;
   }
   // Label hasil.
-  const outcome = (it) => (it.status === "open" ? "open" : it.status === "lost" ? "lost" : it.res === "SL" ? "sl" : it.pct > 0 ? "win" : "loss");
+  const outcome = (it) => (it.skip ? "skip" : it.status === "open" ? "open" : it.status === "lost" ? "lost" : it.res === "SL" ? "sl" : it.pct > 0 ? "win" : "loss");
   // Modal berjalan: posisi selesai diurut waktu keluar, tiap posisi mempertaruhkan riskPct% dari modal saat itu (bunga majemuk).
   function equity(items, capital, riskPct) {
     let eq = capital; const by = {};
@@ -62,7 +62,7 @@
   function byStrategy(items) {
     const m = new Map();
     for (const it of items) {
-      if (it.status === "lost") continue;
+      if (!counted(it)) continue;
       const k = it.key + "|" + it.itv;
       if (!m.has(k)) m.set(k, { k, key: it.key, itv: it.itv, list: [] });
       m.get(k).list.push(it);
@@ -74,10 +74,38 @@
     }).sort((a, b) => b.n - a.n || b.open - a.open);
   }
 
+  // Trading plan (riset 7 Des 2026, modal $1.000 risiko 1%): maks 1 posisi per pair, maks 6 posisi terbuka.
+  // Posisi yang melanggar ditandai skip (alasan) dan tidak ikut modal/statistik; tetap dilacak agar penandaan bisa
+  // dihitung ulang berurutan waktu entry setiap ada perubahan (catatan susulan bisa datang tidak berurutan).
+  const PLAN = { pairMax: 1, openMax: 6 };
+  const counted = (x) => !x.skip && x.status !== "lost";
+  // Posisi yang masih terbuka pada detik t (masuk sebelum/di t, belum keluar).
+  const openAt = (it, t) => counted(it) && it.entryTime <= t && (it.status === "open" || it.exitTime > t);
+  // Alasan dilewati, atau null bila boleh masuk.
+  function admit(items, x, plan) {
+    const P = plan || PLAN, live = items.filter((it) => it.id !== x.id && openAt(it, x.entryTime));
+    const same = live.filter((it) => it.sym === x.sym);
+    if (same.length >= P.pairMax) return `${x.sym} sudah ada posisi (${same[0].key} ${same[0].itv})`;
+    if (live.length >= P.openMax) return `sudah ${live.length} posisi terbuka (maks ${P.openMax})`;
+    return null;
+  }
+  // Tandai ulang semua catatan berurutan waktu entry (yang lebih dulu masuk menang).
+  function applyPlan(items, plan) {
+    const acc = [], out = new Map();
+    for (const it of [...items].sort((a, b) => a.entryTime - b.entryTime || a.id.localeCompare(b.id))) {
+      const base = it.skip ? (({ skip, ...rest }) => rest)(it) : it;
+      if (base.status === "lost") { out.set(it.id, base); continue; }
+      const why = admit(acc, base, plan);
+      if (why) out.set(it.id, it.skip === why ? it : { ...base, skip: why });
+      else { acc.push(base); out.set(it.id, it.skip ? base : it); }
+    }
+    return items.map((it) => out.get(it.id));
+  }
+
   // Hanya entry setelah strategi diterapkan (since dalam ms, entryTime dalam detik).
   const afterApply = (entryTime, since) => !!since && entryTime * 1000 >= since;
 
-  const api = { idOf, tp1Price, closeAt, evaluate, outcome, equity, summary, byStrategy, afterApply, TP_R, PART };
+  const api = { idOf, tp1Price, closeAt, evaluate, outcome, equity, summary, byStrategy, afterApply, admit, applyPlan, PLAN, TP_R, PART };
   B.sigJournal = api;
   if (typeof module !== "undefined") module.exports = api;
   if (!isBrowser || !B.app || !B.liveSignal || !B.liveSignal.apply) return;
@@ -90,7 +118,8 @@
   const sinceOf = (key, itv) => { const c = LS.current(), s = c && c.list.find((x) => x.key === key && x.itv === itv); return s ? s.since : 0; };
   // Bersihkan catatan lama yang masuk sebelum strategi diterapkan (versi awal mencatat posisi lama saat pair dibuka).
   { const n = items.length; items = items.filter((x) => afterApply(x.entryTime, sinceOf(x.key, x.itv)) || !sinceOf(x.key, x.itv) && x.status !== "open"); if (items.length !== n) B.store.set("sig_journal", items); }
-  const save = () => { if (items.length > MAX) items = items.slice(0, MAX); B.store.set("sig_journal", items); render(); };
+  items = applyPlan(items);
+  const save = () => { items = applyPlan(items); if (items.length > MAX) items = items.slice(0, MAX); B.store.set("sig_journal", items); render(); };
 
   const SEC = (B.ta && B.ta.SEC) || { "1h": 3600, "4h": 14400, "1d": 86400 };
   const has = (id) => items.some((x) => x.id === id);
@@ -99,18 +128,19 @@
   function add(x) {
     const id = idOf(x);
     if (!afterApply(x.entryTime, sinceOf(x.key, x.itv)) || has(id)) return false;
-    items.unshift({ id, sym: x.sym, itv: x.itv, key: x.key, params: { ...(x.params || {}) }, dir: x.dir, entry: x.entry, sl: x.sl, entryTime: x.entryTime, status: "open", at: Date.now() });
+    const it = { id, sym: x.sym, itv: x.itv, key: x.key, params: { ...(x.params || {}) }, dir: x.dir, entry: x.entry, sl: x.sl, entryTime: x.entryTime, status: "open", at: Date.now() };
+    items.unshift(it); // penandaan plan dihitung ulang di save()
     return true;
   }
   // Alert TP1 / tutup posisi; kejadian lama (saat dashboard tertutup) hanya dicatat tanpa bunyi.
   function notify(before, after) {
-    if (!B.alerts) return;
+    if (!B.alerts || after.skip) return;
     const fresh = (t) => t >= Date.now() / 1000 - 2 * (SEC[after.itv] || 3600);
-    const title = `${name(after)} · ${after.itv}`, side = after.dir === 1 ? "LONG" : "SHORT";
+    const title = `${name(after)} · ${after.itv}`, side = after.dir === 1 ? "LONG" : "SHORT", at = `pukul ${clock(Date.now() / 1000)}`;
     if (after.tp1 && !before.tp1 && fresh(after.tp1.time))
-      B.alerts.fire({ kind: "up", title: `TP1 ${title}`, body: `${after.sym} ${side}: ambil 50% di ${app.fmtPrice(after.tp1.price)} (2R), geser SL ke entry ${app.fmtPrice(after.entry)}`, sym: after.sym, tf: after.itv });
+      B.alerts.fire({ kind: "up", title: `TP1 ${title}`, body: `${at} · ${after.sym} ${side}: ambil 50% di ${app.fmtPrice(after.tp1.price)} (2R), geser SL ke entry ${app.fmtPrice(after.entry)}`, sym: after.sym, tf: after.itv });
     if (after.status === "closed" && before.status === "open" && fresh(after.exitTime))
-      B.alerts.fire({ kind: after.pct > 0 ? "up" : "down", title: `Tutup ${title}`, body: `${after.sym} tutup ${side} (${reason(after)}) di ${app.fmtPrice(after.exit)} · total ${sgn(after.pct, 2)}%`, sym: after.sym, tf: after.itv });
+      B.alerts.fire({ kind: after.pct > 0 ? "up" : "down", title: `Tutup ${title}`, body: `${at} · ${after.sym} tutup ${side} (${reason(after)}) di ${app.fmtPrice(after.exit)} · total ${sgn(after.pct, 2)}%`, sym: after.sym, tf: after.itv });
   }
   // Dipakai chart, pindai semua pair & cek berkala: catat entry baru lalu putar ulang posisi terbuka di candle.
   function record(sym, itv, strat, r, bars) {
@@ -159,13 +189,17 @@
     const d = new Date(t * 1000), p = (x) => String(x).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
+  // Jam lokal + zona (WIB/WITA/WIT bila di Indonesia).
+  function tz() { const o = -new Date().getTimezoneOffset() / 60; return o === 7 ? "WIB" : o === 8 ? "WITA" : o === 9 ? "WIT" : `GMT${o >= 0 ? "+" : ""}${o}`; }
+  function clock(t) { const d = new Date(t * 1000), p = (x) => String(x).padStart(2, "0"); return `${p(d.getHours())}:${p(d.getMinutes())} ${tz()}`; }
   function reason(it) { return it.res === "SL" ? "kena SL" : it.res === "BE" ? "kena SL di entry (impas)" : it.dir === 1 ? "tren berubah: sinyal bearish" : "tren berubah: sinyal bullish"; }
-  const LBL = { open: "Terbuka", win: "Profit", loss: "Loss", sl: "Kena SL", lost: "Tak terlacak" };
+  const LBL = { open: "Terbuka", win: "Profit", loss: "Loss", sl: "Kena SL", lost: "Tak terlacak", skip: "Dilewati" };
   const movePct = (it, px) => ((px - it.entry) / it.entry) * it.dir * 100;
   const fp = (x) => app.fmtPrice(x);
 
   function note(it, live) {
     const t1 = it.tp1 ? `TP1 50% ✓ ${fmtDate(it.tp1.time)} di ${fp(it.tp1.price)} (${sgn(movePct(it, it.tp1.price), 2)}%)` : "";
+    if (it.skip) return `Dilewati (trading plan): ${esc(it.skip)}${it.status === "closed" ? ` · kalau diambil: ${reason(it)} (${sgn(it.pct, 2)}%)` : ""}`;
     if (it.status === "open") {
       return it.tp1 ? `${t1} · sisa 50% jalan, SL di entry ${fp(it.entry)}` : `TP1 (50%) di ${fp(tp1Price(it))} · SL ${fp(it.sl)}${live != null ? ` · berjalan ${sgn(live, 2)}%` : ""}`;
     }
@@ -182,17 +216,18 @@
     if (sel.innerHTML !== opts) sel.innerHTML = opts;
     if (filter !== "all" && !keys.includes(filter)) filter = "all";
     const list = filter === "all" ? items : items.filter((x) => x.key + "|" + x.itv === filter);
-    const s = summary(list), eq = equity(list, cap, risk), g = (eq.final / cap - 1) * 100;
+    const live = list.filter(counted), nSkip = list.filter((x) => x.skip).length;
+    const s = summary(live), eq = equity(live, cap, risk), g = (eq.final / cap - 1) * 100;
     // Nilai akun bila posisi terbuka ditutup sekarang (harga live), risiko tiap posisi = risk% dari modal saat ini.
     let float = 0; const fl = {};
-    for (const it of list) if (it.status === "open") {
+    for (const it of live) if (it.status === "open") {
       const p = app.getPairs().get(it.sym), rk = Math.abs(it.entry - it.sl); if (!p || !p.price || !(rk > 0)) continue;
       const rr = (px) => ((px - it.entry) * it.dir) / rk;
       const v = (it.tp1 ? PART * rr(it.tp1.price) + (1 - PART) * rr(p.price) : rr(p.price)) * eq.final * risk / 100;
       fl[it.id] = v; float += v;
     }
     const nav = eq.final + float, gn = (nav / cap - 1) * 100;
-    $("sigJSum").innerHTML = s.n || s.open ? `Modal <b>${usd(cap)}</b> → <b class="${g >= 0 ? "up" : "down"}">${usd(eq.final)}</b> (${sgn(g, 1)}%)${s.open ? ` · dengan posisi terbuka <b class="${gn >= 0 ? "up" : "down"}">${usd(nav)}</b> (${sgn(gn, 1)}%)` : ""} · ${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · TP1 ${s.tp1} · kena SL ${s.sl} · terbuka ${s.open}` : "";
+    $("sigJSum").innerHTML = s.n || s.open ? `Modal <b>${usd(cap)}</b> → <b class="${g >= 0 ? "up" : "down"}">${usd(eq.final)}</b> (${sgn(g, 1)}%)${s.open ? ` · dengan posisi terbuka <b class="${gn >= 0 ? "up" : "down"}">${usd(nav)}</b> (${sgn(gn, 1)}%)` : ""} · ${s.n} selesai · menang ${s.wins}${s.wr != null ? ` (${s.wr.toFixed(0)}%)` : ""} · TP1 ${s.tp1} · kena SL ${s.sl} · terbuka ${s.open}/${PLAN.openMax}${nSkip ? ` · dilewati ${nSkip}` : ""}` : "";
     const strat = byStrategy(items).map((g) => {
       const it = items.find((x) => x.key === g.key && x.itv === g.itv), on = filter === g.k;
       const wr = g.wr == null ? "WR -" : `WR <b class="${g.wr >= 50 ? "up" : g.wr >= 35 ? "" : "down"}">${g.wr.toFixed(0)}%</b> (${g.wins}/${g.n})`;
@@ -200,17 +235,17 @@
         `<span>${esc(name(it))} ${g.itv}</span> ${wr}${g.n ? ` · <b class="${g.sumR >= 0 ? "up" : "down"}">${sgn(g.sumR)}R</b>` : ""} · SL ${g.sl}${g.open ? ` · terbuka ${g.open}` : ""}</button>`;
     }).join("");
     if ($("sigJStrat").innerHTML !== strat) $("sigJStrat").innerHTML = strat;
-    $("sigJSum").title = `Simulasi: modal awal ${usd(cap)}, risiko ${risk}% dari modal saat itu per posisi, ambil 50% di 2R lalu SL ke entry, sisa ditutup saat tren berubah. Setelah fee 0,04%/sisi.`;
+    $("sigJSum").title = `Simulasi: modal awal ${usd(cap)}, risiko ${risk}% dari modal saat itu per posisi, ambil 50% di 2R lalu SL ke entry, sisa ditutup saat tren berubah. Trading plan: maks ${PLAN.pairMax} posisi per pair dan maks ${PLAN.openMax} posisi terbuka; sinyal lain dicatat sebagai Dilewati. Setelah fee 0,04%/sisi. Jam dalam ${tz()}.`;
     $("sigJCount").textContent = s.open ? s.open : "";
     $("sigJCount").classList.toggle("hidden", !s.open);
     if (!list.length) { body.innerHTML = `<div class="empty">Belum ada sinyal baru. Yang dicatat hanya entry yang muncul setelah strategi diterapkan (📈 Terapkan), dari pair di chart maupun semua pair. Aturan: ambil 50% di 2R, SL sisa ke entry, sisa ditutup saat tren berubah.</div>`; return; }
     body.innerHTML = list.map((it) => {
-      const o = outcome(it), L = it.dir === 1, open = o === "open";
+      const o = outcome(it), L = it.dir === 1, open = o === "open", skip = o === "skip";
       let pct = it.pct, live = null;
       if (open) { const p = app.getPairs().get(it.sym); if (p && p.price) { live = movePct(it, p.price); pct = it.tp1 ? PART * movePct(it, it.tp1.price) + (1 - PART) * live : live; } else pct = null; }
       const e = eq.by[it.id], f = fl[it.id];
-      return `<div class="table-row sigj-row" data-s="${esc(it.sym)}" data-tf="${it.itv}" title="Klik untuk membuka ${esc(it.sym)} ${it.itv}">` +
-        `<span>${fmtDate(it.entryTime)}</span><span>${esc(it.sym)}</span><span>${it.itv}</span><span>${esc(name(it))}</span>` +
+      return `<div class="table-row sigj-row${skip ? " skip" : ""}" data-s="${esc(it.sym)}" data-tf="${it.itv}" title="Klik untuk membuka ${esc(it.sym)} ${it.itv}">` +
+        `<span title="Waktu masuk (${tz()})">${fmtDate(it.entryTime)} <small class="muted">${tz()}</small></span><span>${esc(it.sym)}</span><span>${it.itv}</span><span>${esc(name(it))}</span>` +
         `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span><span class="r">${fp(it.entry)}</span>` +
         `<span><span class="sigj-tag ${o}">${LBL[o]}</span>${it.tp1 && open ? ` <span class="sigj-tag win">TP1 ✓</span>` : ""}</span>` +
         `<span class="sigj-note">${note(it, live)}</span>` +
@@ -228,6 +263,11 @@
   B.on("btab", (t) => { if (t === "signals") render(); });
   setInterval(() => { if (!$("bSignals").classList.contains("hidden") && items.some((x) => x.status === "open")) render(); }, 5000);
 
-  Object.assign(api, { add, record, resolve, has, find: (id) => items.find((x) => x.id === id), items: () => items.slice(), render });
+  // Teks alert entry: "pukul 23:00 WIB · BTCUSDT LONG ..." + keterangan bila dilewati trading plan.
+  function entryText(sym, itv, key, p) {
+    const it = items.find((x) => x.id === `${sym}@${itv}@${key}@${p.entryTime}`);
+    return { at: `pukul ${clock(p.entryTime)}`, skip: it && it.skip ? it.skip : null };
+  }
+  Object.assign(api, { add, record, resolve, has, clock, tz, entryText, find: (id) => items.find((x) => x.id === id), items: () => items.slice(), render });
   render();
 })();

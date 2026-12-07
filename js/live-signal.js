@@ -188,7 +188,7 @@
   function tpInfo(s, r) {
     const p = r.pos, price = p.entry + p.dir * 2 * Math.abs(p.entry - p.sl);
     const it = B.sigJournal && B.sigJournal.find ? B.sigJournal.find(`${app.getSymbol()}@${s.itv}@${s.key}@${p.entryTime}`) : null;
-    return { price, hit: !!(it && it.tp1) };
+    return { price, hit: !!(it && it.tp1), skip: it && it.skip ? it.skip : null };
   }
   function rowText(s, r) {
     if (!r || r.status === "load") return `<span class="muted">memuat…</span>`;
@@ -200,7 +200,7 @@
     const t = tpInfo(s, r);
     return `<span class="${L ? "up" : "down"}">${L ? "LONG" : "SHORT"}</span> <span class="muted">${fmtDate(r.pos.entryTime)}</span> · ${fmtP(r.pos.entry)} · SL ${fmtP(t.hit ? r.pos.entry : r.pos.sl)}` +
       (t.hit ? ` · <span class="up" title="TP1 50% kena di ${fmtP(t.price)}, SL sisa digeser ke entry">TP1 ✓</span>` : ` · <span title="Ambil 50% di 2R, lalu geser SL ke entry">TP1 ${fmtP(t.price)}</span>`) +
-      (m ? ` · <span class="sig-plan" title="${tip}">posisi ${usd(m.notional)} · <b>${m.lev}x</b> · margin <b>${usd(m.margin)}</b></span>` : "") + prevText(r);
+      (t.skip ? ` · <span class="sig-warn" title="Trading plan: maks 1 posisi per pair, maks 6 posisi terbuka. ${t.skip}">dilewati (plan)</span>` : m ? ` · <span class="sig-plan" title="${tip}">posisi ${usd(m.notional)} · <b>${m.lev}x</b> · margin <b>${usd(m.margin)}</b></span>` : "") + prevText(r);
   }
   // Ringkasan modal untuk semua posisi terbuka: margin terpakai & total risiko.
   function footPlan() {
@@ -259,11 +259,12 @@
     for (const p of r.last) {
       // posisi yang dicatat di tab Sinyal sudah diberi alert "Tutup" sendiri (aturan 50% di 2R)
       if (p.exitSigTime === r.closedTime && !(B.sigJournal && B.sigJournal.has && B.sigJournal.has(`${sym}@${s.itv}@${s.key}@${p.entryTime}`))) {
-        B.alerts.fire({ kind: "info", title, body: `${sym} keluar ${p.dir === 1 ? "LONG" : "SHORT"} (${p.res === "SL" ? "kena SL" : "sinyal keluar"}) di ${fmtP(p.exit)}`, sym, tf: s.itv });
+        B.alerts.fire({ kind: "info", title, body: `${B.sigJournal && B.sigJournal.clock ? "pukul " + B.sigJournal.clock(Date.now() / 1000) + " · " : ""}${sym} keluar ${p.dir === 1 ? "LONG" : "SHORT"} (${p.res === "SL" ? "kena SL" : "sinyal keluar"}) di ${fmtP(p.exit)}`, sym, tf: s.itv });
         fired = true;
       }
       if (p.sigTime === r.closedTime) {
-        B.alerts.fire({ kind: p.dir === 1 ? "up" : "down", title, body: `${sym} ${p.dir === 1 ? "LONG" : "SHORT"} di ${fmtP(p.entry)}, SL ${fmtP(p.sl)}`, sym, tf: s.itv });
+        const tx = B.sigJournal && B.sigJournal.entryText ? B.sigJournal.entryText(sym, s.itv, s.key, p) : { at: "", skip: null };
+        B.alerts.fire({ kind: tx.skip ? "info" : p.dir === 1 ? "up" : "down", title, body: `${tx.at ? tx.at + " · " : ""}${sym} ${p.dir === 1 ? "LONG" : "SHORT"} di ${fmtP(p.entry)}, SL ${fmtP(p.sl)}${tx.skip ? ` · DILEWATI (trading plan): ${tx.skip}` : ""}`, sym, tf: s.itv });
         fired = true;
       }
     }
